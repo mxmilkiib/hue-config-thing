@@ -39,7 +39,7 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 CONFIG_FILE = Path(__file__).parent.parent / "bridge_token.json"
 STATIC_DIR = Path(__file__).parent / "static"
 
-app = FastAPI(title="Hue Config")
+app = FastAPI(title="hue-config-thing")
 
 
 def load_config() -> dict:

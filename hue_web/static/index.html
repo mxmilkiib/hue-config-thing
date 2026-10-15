@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Hue Config</title>
+<title>hue-config-thing</title>
 <style>
 :root {
   --bg: #0f1117; --surface: #1a1d27; --surface2: #2a2f3d; --border: #2d3142;
@@ -28,13 +28,28 @@ body { background: var(--bg); color: var(--text); font: 13px/1.4 -apple-system, 
 #header.expanded #header-body { display: block; }
 #header-body .stat-bar { margin-bottom: 8px; }
 #header-body .header-actions { display: flex; gap: 6px; margin-bottom: 8px; }
-#header-body .section-row { margin-top: 4px; }
-#nav { display: flex; gap: 0; background: var(--bg); border-top: 1px solid var(--border); overflow-x: auto; }
+#header-body .section-row { margin-top: 8px; flex-wrap: wrap; }
+#header-body .section-row > .section { min-width: 220px; }
+#header-body details { margin-top: 8px; }
+#header-body summary { cursor: pointer; color: var(--text-dim); font-size: 11px; }
+.health-strip { display: flex; flex-wrap: wrap; gap: 6px; }
+.health-strip .warn { color: var(--warn); }
+.health-strip .danger { color: #f87171; }
+#nav, #subnav { display: flex; gap: 0; background: var(--bg); border-top: 1px solid var(--border); overflow-x: auto; }
+#subnav:empty { display: none; }
+#subnav { background: var(--surface); }
 #notice { display: none; padding: 7px 12px; background: #421c23; color: #fca5a5; }
 #notice.visible { display: block; }
-#nav button { background: none; border: none; color: var(--text-dim); padding: 7px 12px; cursor: pointer; font-size: 12px; border-top: 2px solid transparent; white-space: nowrap; transition: color 0.15s, border-color 0.15s; }
-#nav button:hover { color: var(--text); }
-#nav button.active { color: var(--accent); border-top-color: var(--accent); }
+#save-status { display: none; padding: 6px 12px; background: var(--accent-soft); color: var(--text); font-size: 12px; }
+#save-status.visible { display: block; }
+#save-status.done { background: rgba(34,197,94,0.12); color: var(--success); }
+#save-status.error { background: #421c23; color: #fca5a5; }
+#save-status.saving::before { content: ''; display: inline-block; width: 11px; height: 11px; margin-right: 8px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; vertical-align: -2px; animation: save-spin .7s linear infinite; }
+@keyframes save-spin { to { transform: rotate(360deg); } }
+#nav button, #subnav button { background: none; border: none; color: var(--text-dim); padding: 7px 12px; cursor: pointer; font-size: 12px; border-top: 2px solid transparent; white-space: nowrap; transition: color 0.15s, border-color 0.15s; }
+#nav button:hover, #subnav button:hover { color: var(--text); }
+#nav button.active, #subnav button.active { color: var(--accent); border-top-color: var(--accent); }
+#subnav button { padding: 5px 12px; }
 #content { flex: 1; overflow: auto; padding: 12px 20px; margin: 0 auto; width: 100%; }
 
 /* Components */
@@ -46,6 +61,12 @@ table { width: 100%; border-collapse: collapse; font-size: 13px; }
 th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--border); }
 th { color: var(--text-dim); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; }
 tr:hover { background: var(--surface2); }
+.rule-filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; align-items: center; }
+.rule-filters input { flex: 1 1 200px; }
+.rule-filters select { flex: 0 1 150px; }
+.rule-detail td { background: var(--bg); }
+.rule-detail pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; padding: 6px; }
+.table-scroll { overflow-x: auto; }
 input, select, textarea { background: var(--surface2); border: 1px solid var(--border); color: var(--text); border-radius: var(--radius); padding: 6px 10px; font-size: 13px; transition: border-color 0.15s; }
 input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
 input[type=range] { padding: 0; border: none; background: none; }
@@ -90,7 +111,7 @@ input[type=range] { padding: 0; border: none; background: none; }
 
 /* Light cards grid */
 .light-grid { display: flex; flex-wrap: wrap; gap: 6px; }
-.light-card { flex: 1 1 140px; max-width: 220px; background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); padding: 6px; display: flex; flex-direction: column; gap: 4px; cursor: default; }
+.light-card { flex: 1 1 140px; min-width: min(100%, 140px); background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); padding: 6px; display: flex; flex-direction: column; gap: 4px; cursor: default; }
 .light-card .color-bar { height: 16px; border-radius: 2px; flex-shrink: 0; }
 .light-card .row1 { display: flex; align-items: center; gap: 4px; }
 .light-card .name { font-size: 11px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
@@ -131,30 +152,33 @@ input[type=range] { padding: 0; border: none; background: none; }
 .group-card .controls { display: flex; gap: 4px; margin-top: 6px; }
 
 /* Scene grid */
-.scene-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
+.scene-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 6px; }
 
 /* Room selector */
-.room-selector { display: flex; gap: 6px; margin-bottom: 8px; }
-.room-pick { background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); padding: 6px 12px; cursor: pointer; display: flex; flex-direction: column; gap: 2px; transition: border-color 0.15s, background 0.15s; flex: 1; min-width: 0; }
+.room-selector { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.room-pick { background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); padding: 6px 12px; color: var(--text); text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 2px; transition: border-color 0.15s, background 0.15s; flex: 1 1 110px; min-width: 0; }
 .room-pick:hover { border-color: var(--accent); }
 .room-pick.selected { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent); }
 .room-pick-name { font-size: 12px; font-weight: 600; }
 .room-pick-count { font-size: 10px; color: var(--text-dim); }
+.room-pick-dots { display: flex; flex-wrap: wrap; gap: 3px; min-height: 8px; }
+.room-light-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-dimmer); }
+.room-light-dot.on { background: var(--success); }
 .room-bri-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; padding: 6px 10px; background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); }
 .room-bri-bar label { font-size: 10px; color: var(--text-dim); white-space: nowrap; }
 .room-bri-bar input[type=range] { flex: 1; min-width: 0; }
 .room-bri-bar .bri-val { font-size: 11px; font-weight: 600; min-width: 36px; text-align: right; }
-.scene-card { background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px; cursor: pointer; transition: border-color 0.15s, background 0.15s; display: flex; flex-direction: column; gap: 4px; }
+.scene-card { background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); padding: 3px 6px 5px; cursor: pointer; transition: border-color 0.15s, background 0.15s; display: flex; flex-direction: column; gap: 3px; }
 .scene-card:hover { border-color: var(--accent); background: var(--border); }
 .scene-card.selected { border-color: var(--accent); background: var(--border); box-shadow: 0 0 0 1px var(--accent); }
 .draggable { cursor: grab; }
 .draggable:active { cursor: grabbing; }
 .draggable[draggable] { user-select: none; }
-.scene-card .colors { display: flex; height: 28px; border-radius: 2px; overflow: hidden; margin-bottom: 2px; border: 1px solid #4a5066; }
+.scene-card .colors { display: flex; height: 16px; border-radius: 2px; overflow: hidden; border: 1px solid #4a5066; }
 .scene-card .colors .seg { flex: 1; }
 .scene-card .colors .off { background: #1a1a2e; }
 .scene-card .name { font-size: 11px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 0; }
-.scene-card .kind-label { font-size: 9px; color: var(--text-dim); margin-bottom: 2px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.3px; display: flex; align-items: center; gap: 0; }
+.scene-card .kind-label { font-size: 9px; color: var(--text-dim); font-weight: 600; text-transform: uppercase; letter-spacing: 0.3px; display: flex; align-items: center; gap: 0; }
 .kind-dot { height: 3px; flex: 1; border-radius: 0; flex-shrink: 0; min-width: 8px; }
 .kind-label > span:last-child { margin-left: 6px; }
 .kind-palette .kind-dot { background: #4ecdc4; }
@@ -164,13 +188,10 @@ input[type=range] { padding: 0; border: none; background: none; }
 .kind-custom .kind-dot { background: #93c47d; }
 .kind-sequence .kind-dot { background: #b4a7d6; }
 .scene-card .meta { font-size: 9px; color: var(--text-dim); display: flex; gap: 6px; align-items: center; margin-top: auto; }
-.scene-card .meta .power-glyph,
-.scene-card .meta .cycle-glyph { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; line-height: 1; user-select: none; }
-.scene-card .meta .power-glyph { font-size: 13px; cursor: pointer; color: var(--text-dimmer); transition: color 0.15s; transform: translateY(1px); }
-.scene-card .meta .power-glyph:hover { color: var(--text-dim); }
-.scene-card .meta .power-glyph.on { color: var(--success); }
-.scene-card .meta .cycle-glyph { margin-left: auto; font-size: 22px; color: var(--text-dimmer); transform: translateY(-1px); }
-.scene-card .separator { height: 1px; margin: 2px 0; }
+.scene-card .meta .cycle-toggle { margin-left: auto; padding: 1px 5px; font-size: 10px; white-space: nowrap; background: transparent; border: 1px solid var(--border); border-radius: var(--radius); color: var(--text-dim); cursor: pointer; }
+.scene-card .meta .cycle-toggle:hover { color: var(--text); border-color: var(--accent); }
+.scene-card .meta .cycle-toggle.on { color: var(--success); border-color: var(--success); }
+.scene-card .separator { height: 1px; margin: 1px 0; }
 .scene-card .kind-palette .separator { background: #4ecdc4; }
 .scene-card .kind-builtin .separator { background: #6fa8dc; }
 .scene-card .kind-he-effect .separator { background: #e06666; }
@@ -204,29 +225,32 @@ input[type=range] { padding: 0; border: none; background: none; }
 
 /* Remote button config */
 .remote-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; margin-bottom: 10px; }
-.btn-cell { background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px; display: flex; flex-direction: column; gap: 4px; }
-.btn-cell .btn-header { display: flex; align-items: center; gap: 6px; }
-.btn-cell .btn-name { font-size: 11px; font-weight: 600; flex: 1; }
-.btn-cell .btn-cfg-badge { font-size: 9px; padding: 1px 5px; border-radius: 3px; background: var(--accent-soft); color: var(--accent); font-weight: 600; display: inline-flex; align-items: center; gap: 3px; }
+.btn-cell { background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); padding: 6px 8px; display: flex; flex-direction: column; gap: 3px; }
+.btn-cell .btn-header { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; row-gap: 3px; }
+.btn-cell .btn-name { font-size: 11px; font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.btn-cell .btn-header .btn-actions { margin-left: auto; margin-top: 0; display: flex; gap: 4px; align-items: center; flex-shrink: 0; }
+.btn-cell .btn-cfg-badge { font-size: 9px; padding: 1px 5px; border-radius: 3px; background: var(--accent-soft); color: var(--accent); font-weight: 600; display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
 .btn-cell .btn-cfg-badge .cfg-clear { cursor: pointer; color: var(--danger); font-weight: bold; padding: 0 1px; }
 .btn-cell .btn-cfg-badge .cfg-clear:hover { color: #ef4444; }
-.btn-cell .btn-events { display: flex; flex-direction: column; gap: 2px; }
+.btn-cell .btn-events { display: flex; flex-direction: column; gap: 1px; }
 .btn-cell .event-row { display: flex; align-items: center; gap: 4px; font-size: 10px; padding: 2px 4px; border-radius: 3px; }
+.btn-cell .event-row.btn-drop-zone { display: grid; grid-template-columns: 6px minmax(72px, 108px) minmax(0, 1fr) auto; column-gap: 6px; }
 .btn-cell .event-row:hover { background: var(--border); }
-.btn-cell .event-row .dot { width: 5px; height: 5px; border-radius: 50%; flex-shrink: 0; }
+.btn-cell .event-row .dot { width: 5px; height: 5px; border-radius: 50%; flex-shrink: 0; justify-self: center; }
 .btn-cell .event-row .pill { flex-shrink: 0; }
-.btn-cell .event-row .ev-label { min-width: 70px; font-weight: 500; }
+.btn-cell .event-row .ev-label { min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .btn-cell .event-row .ev-swatch { width: 24px; height: 12px; border-radius: 2px; flex-shrink: 0; border: 1px solid var(--border); }
 .btn-cell .event-row .ev-swatch.empty { background: var(--surface); opacity: 0.5; }
-.btn-cell .event-row .ev-swatch-row { display: flex; gap: 2px; flex-shrink: 0; }
+.btn-cell .event-row .ev-swatch-row { display: flex; gap: 2px; min-width: 0; }
 .btn-cell .event-row .ev-swatch-row .mini-scene-card { min-width: 28px; max-width: 60px; }
+.btn-cell .event-row .drop-hint { margin-left: auto; }
 .mini-scene-card { display: flex; flex-direction: column; gap: 1px; min-width: 50px; max-width: 140px; flex: 1; }
 .mini-scene-card .colors { display: flex; height: 10px; border-radius: 2px; overflow: hidden; border: 1px solid #4a5066; }
 .mini-scene-card .colors .seg { flex: 1; min-width: 0; }
 .mini-scene-card .colors .off { background: #1a1a2e; }
 .mini-scene-card .name { font-size: 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mini-scene-row { display: flex; gap: 4px; flex-wrap: wrap; padding: 2px 0; }
-.event-row .mini-scene-card { flex: 0 1 auto; max-width: 160px; }
+.event-row .mini-scene-card { flex: 0 1 auto; max-width: 160px; min-width: 0; }
 .btn-cell .event-toggle { font-size: 10px; color: var(--text-dim); cursor: pointer; user-select: none; padding: 2px 0; }
 .btn-cell .event-toggle:hover { color: var(--text); }
 .btn-cell .event-toggle::before { content: '\25B6 '; font-size: 8px; }
@@ -276,25 +300,45 @@ input[type=range] { padding: 0; border: none; background: none; }
 .mode-desc { font-size: 10px; color: var(--text-dim); margin: 4px 0 8px; padding: 4px 6px; background: var(--bg); border-radius: 3px; border: 1px solid var(--border); }
 
 /* Animation group cards */
-.anim-group { background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px; display: flex; flex-direction: column; gap: 4px; cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+.anim-group { background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); padding: 4px 6px 6px; display: flex; flex-direction: column; gap: 3px; cursor: pointer; transition: border-color 0.15s, background 0.15s; }
 .anim-group:hover { border-color: var(--accent); background: var(--border); }
-.anim-group .anim-colors { display: flex; height: 28px; border-radius: 2px; gap: 4px; padding: 0 2px; }
+.anim-group .anim-colors { display: flex; height: 16px; border-radius: 2px; gap: 3px; padding: 0 2px; }
 .anim-group .anim-colors > div { display: flex; flex: 1; min-width: 0; height: 100%; border-radius: 2px; overflow: hidden; background: #363b4d; border: 1px solid #4a5066; }
 .anim-group .anim-colors .colors { display: flex; flex: 1; height: 100%; overflow: hidden; }
 .anim-group .anim-colors .seg { flex: 1; min-width: 0; }
 .anim-group .anim-name { font-size: 11px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .anim-group .anim-meta { font-size: 9px; color: var(--text-dim); display: flex; gap: 6px; align-items: center; }
-.anim-group .anim-sep { height: 1px; background: #f6b26b; margin: 2px 0; }
-.anim-group .anim-steps { font-size: 9px; color: var(--text-dim); display: flex; gap: 2px; flex-wrap: wrap; margin-top: 2px; }
+.anim-group .anim-sep { height: 1px; background: #f6b26b; margin: 1px 0; }
+.anim-group .anim-steps { font-size: 9px; color: var(--text-dim); display: flex; gap: 2px; flex-wrap: wrap; margin-top: 1px; }
 .anim-group .anim-steps .step-dot { width: 8px; height: 8px; border-radius: 2px; border: 1px solid var(--border); }
-.anim-group .anim-actions { display: flex; gap: 4px; margin-top: 4px; }
+.anim-group .anim-actions { display: flex; gap: 4px; margin-top: 2px; }
 .anim-group.playing { border-color: var(--success); box-shadow: 0 0 0 1px var(--success); }
-.anim-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+.anim-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px; }
 
 /* Split layout: scenes on left, remotes on right */
 .split-layout { display: flex; gap: 12px; align-items: flex-start; }
 .split-left { flex: 0 0 60%; min-width: 0; max-width: 60%; }
 .split-right { flex: 0 0 38%; min-width: 0; position: sticky; top: 0; }
+.overview-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr); align-items: start; }
+.overview-layout .split-left, .overview-layout .split-right { min-width: 0; max-width: none; width: auto; }
+.overview-layout .split-right { top: 72px; max-height: calc(100vh - 190px); overflow-y: auto; overscroll-behavior: contain; }
+.overview-layout .remote-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
+.overview-layout .holon-header, .overview-layout .btn-cell .btn-header, .overview-layout .event-row, .overview-layout .holon-header .actions { flex-wrap: wrap; }
+.overview-layout .remote-accordion-item .holon-header .name { flex: 1 1 100px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sequence-shelf { position: sticky; top: 0; z-index: 5; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 6px 10px; margin-bottom: 8px; }
+.sequence-shelf-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 4px; }
+.sequence-shelf-header strong { font-size: 11px; }
+.sequence-strip { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 4px; min-height: 32px; }
+.sequence-chip { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; max-width: 200px; background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); color: var(--text); padding: 4px 8px; cursor: grab; }
+.sequence-chip span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sequence-chip .muted { font-size: 10px; }
+.sequence-chip.drag-over, .sequence-step.drag-over { border-color: var(--accent); background: var(--accent-soft); }
+.sequence-step { border: 1px solid var(--border); padding: 4px; cursor: grab; }
+@media (max-width: 1050px) {
+  .overview-layout { grid-template-columns: minmax(0, 1fr); }
+  .overview-layout .split-right { grid-row: 1; position: static; max-height: none; overflow: visible; }
+  .overview-layout .split-left { grid-row: 2; }
+}
 
 /* Remote accordion (right panel) */
 .remote-accordion { display: flex; flex-direction: column; gap: 4px; }
@@ -314,6 +358,8 @@ input[type=range] { padding: 0; border: none; background: none; }
 /* Drag-drop zone on buttons */
 .btn-drop-zone { border: 2px dashed transparent; border-radius: var(--radius); transition: border-color 0.15s, background 0.15s, box-shadow 0.15s; min-height: 40px; }
 .btn-drop-zone.drag-over { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 8px rgba(100,149,237,0.3); }
+.btn-drop-zone.saving { position: relative; border-color: var(--warn); background: rgba(245,158,11,0.12); pointer-events: none; }
+.btn-drop-zone.saving::after { content: 'Saving...'; position: absolute; top: 0; right: 3px; padding: 0 3px; background: var(--surface); color: var(--warn); font-size: 9px; }
 .btn-drop-zone .drop-hint { font-size: 9px; color: var(--text-dim); text-align: center; padding: 4px; }
 .event-row.btn-drop-zone { border-width: 1px; min-height: 0; padding: 2px 4px; }
 .btn-cell.btn-drop-zone { border-style: dashed; border-color: var(--border); }
@@ -356,14 +402,16 @@ input[type=range]:disabled::-moz-range-thumb { opacity: 0.4; }
   <div id="header">
     <div id="header-bar" onclick="toggleHeader()">
       <svg class="chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 2 L8 6 L4 10"/></svg>
-      <h1>Hue Config</h1>
+      <h1>hue-config-thing</h1>
       <span class="bridge-info" id="bridge-info"></span>
       <span id="last-refresh"></span>
       <span id="header-tab-label" class="muted" style="font-size:11px"></span>
       <button class="btn sm" onclick="event.stopPropagation(); loadState()">Refresh</button>
     </div>
-    <div id="nav"></div>
+    <nav id="nav" aria-label="Sections"></nav>
+    <nav id="subnav" aria-label="Views"></nav>
     <div id="notice" role="alert"></div>
+    <div id="save-status" role="status" aria-live="polite"></div>
     <div id="header-body"></div>
   </div>
   <div id="content"><div id="loading">Loading bridge state...</div></div>
@@ -371,7 +419,7 @@ input[type=range]:disabled::-moz-range-thumb { opacity: 0.4; }
 
 <script>
 // =============================================================================
-// Hue Config — single-file frontend for managing a Philips Hue Bridge.
+// hue-config-thing — single-file frontend for managing a Philips Hue Bridge.
 //
 // Context: The bridge (BSB002 v2 round, IP 192.168.1.251) had its rule table
 // fill to ~186/200 after several apps created many scenes, rules, and animated
@@ -407,6 +455,14 @@ input[type=range]:disabled::-moz-range-thumb { opacity: 0.4; }
 
 let state = {};             // full bridge snapshot (lights, groups, scenes, ...)
 let currentTab = 'overview'; // active tab id
+const NAV_SECTIONS = [
+  { id: 'overview', label: 'Overview', views: [['overview', 'Overview']] },
+  { id: 'devices', label: 'Devices', views: [['remotes', 'Remotes'], ['sensors', 'Sensors']] },
+  { id: 'automation', label: 'Automation', views: [['rules', 'Rules'], ['resourcelinks', 'Resourcelinks']] },
+  { id: 'entertainment', label: 'Entertainment', views: [['entertainment', 'Entertainment']] },
+  { id: 'maintenance', label: 'Maintenance', views: [['whitelist', 'Whitelist'], ['cleanup', 'Cleanup']] },
+];
+const _lastSectionView = {};
 const CACHE_KEY = 'hue_config_state';
 const CACHE_TTL = 30000; // 30s — cached snapshot freshness window
 
@@ -542,6 +598,7 @@ async function loadState() {
 window.addEventListener('unhandledrejection', e => { showError(e.reason); e.preventDefault(); });
 
 function updateHeader() {
+  const detailsOpen = document.querySelector('#header-body details')?.open;
   const cfg = state.config || {};
   document.getElementById('bridge-info').textContent =
     `${cfg.name || 'Hue'} | ${cfg.modelid || '?'} | API ${cfg.apiversion || '?'} | FW ${cfg.swversion || '?'}`;
@@ -563,56 +620,79 @@ function updateHeader() {
     whitelist: Object.keys(state.whitelist||{}).length,
     entertainment: (state.entertainment_configurations||[]).length,
   };
-  const remotes = Object.entries(state.sensors||{}).filter(([_,s]) => s.type==='ZLLSwitch'||s.type==='ZGPSwitch');
+  const sensors = Object.values(state.sensors || {});
+  const remotes = sensors.filter(s => s.type==='ZLLSwitch'||s.type==='ZGPSwitch');
+  const lowBattery = sensors.filter(s => s.config?.battery != null && s.config.battery <= 15).length;
+  const unreachable = sensors.filter(s => s.config?.reachable === false).length;
   const lightsOn = Object.values(state.lights||{}).filter(l => l.state?.on).length;
 
-  const navTabs = [
-    ['overview', 'Overview'], ['remotes', 'Remotes'],
-    ['rules', 'Rules'], ['sensors', 'Sensors'], ['resourcelinks', 'Resourcelinks'],
-    ['whitelist', 'Whitelist'], ['entertainment', 'Entertainment'],
-    ['cleanup', 'Cleanup'],
-  ];
-  const navHtml = navTabs.map(([tab, label]) =>
-    `<button class="${currentTab===tab?'active':''}" data-tab="${tab}" onclick="switchTab('${tab}')">${label}</button>`
-  ).join('');
-
-  document.getElementById('nav').innerHTML = navHtml;
+  renderNavigation();
   document.getElementById('header-body').innerHTML = `
     <div class="header-actions">
       <button class="btn sm" onclick="exportState()">Export</button>
       <button class="btn sm" onclick="allOff()">All Off</button>
       <button class="btn sm" onclick="allOn()">All On</button>
     </div>
-    <div class="stat-bar" style="margin-bottom:0">
-      <div class="stat-item" onclick="switchTab('overview')"><div class="num">${counts.lights}</div><div class="label">${lightsOn} on</div></div>
-      <div class="stat-item" onclick="switchTab('overview')"><div class="num">${counts.groups}</div><div class="label">Rooms</div></div>
-      <div class="stat-item" onclick="switchTab('overview')"><div class="num">${counts.scenes}</div><div class="label">Scenes</div></div>
-      <div class="stat-item ${ruleClass}" onclick="switchTab('rules')"><div class="num">${counts.rules}/${ruleLimit}</div><div class="label">Rules</div></div>
-      <div class="stat-item" onclick="switchTab('remotes')"><div class="num">${remotes.length}</div><div class="label">Remotes</div></div>
-      <div class="stat-item" onclick="switchTab('sensors')"><div class="num">${counts.sensors}</div><div class="label">Sensors</div></div>
-      <div class="stat-item" onclick="switchTab('entertainment')"><div class="num">${counts.entertainment}</div><div class="label">Ent. Areas</div></div>
+    <div class="health-strip">
+      <button class="btn sm ${ruleClass}" onclick="switchTab('rules')">Rules ${ruleCount}/${ruleLimit}</button>
+      <button class="btn sm ${lowBattery ? 'warn' : ''}" onclick="switchTab('sensors')">Low battery ${lowBattery}</button>
+      <button class="btn sm ${unreachable ? 'danger' : ''}" onclick="switchTab('sensors')">Unreachable ${unreachable}</button>
+      ${state.entertainment_error ? '<button class="btn sm danger" onclick="switchTab(\'entertainment\')">Entertainment unavailable</button>' : ''}
     </div>
-    <div class="section-row" style="margin-top:8px">
-      ${dashSection('rules', 'Rules', counts.rules, `${rulePct}% (${ruleCount}/${ruleLimit})`, renderRulesPreview(ruleCount, rulePct, ruleClass))}
-      ${dashSection('sensors', 'Sensors', counts.sensors, '', renderSensorsPreview())}
-      ${dashSection('whitelist', 'Whitelist', counts.whitelist, '', renderWhitelistPreview())}
-      ${dashSection('entertainment', 'Entertainment', counts.entertainment, '', renderEntertainmentPreview())}
-    </div>`;
+    <details>
+      <summary>Resource details</summary>
+      <div class="stat-bar" style="margin:8px 0 0">
+        <div class="stat-item" onclick="switchTab('overview')"><div class="num">${counts.lights}</div><div class="label">${lightsOn} on</div></div>
+        <div class="stat-item" onclick="switchTab('overview')"><div class="num">${counts.groups}</div><div class="label">Rooms</div></div>
+        <div class="stat-item" onclick="switchTab('overview')"><div class="num">${counts.scenes}</div><div class="label">Scenes</div></div>
+        <div class="stat-item ${ruleClass}" onclick="switchTab('rules')"><div class="num">${counts.rules}/${ruleLimit}</div><div class="label">Rules</div></div>
+        <div class="stat-item" onclick="switchTab('remotes')"><div class="num">${remotes.length}</div><div class="label">Remotes</div></div>
+        <div class="stat-item" onclick="switchTab('sensors')"><div class="num">${counts.sensors}</div><div class="label">Sensors</div></div>
+        <div class="stat-item" onclick="switchTab('entertainment')"><div class="num">${counts.entertainment}</div><div class="label">Ent. Areas</div></div>
+      </div>
+      <div class="section-row">
+        ${dashSection('rules', 'Rules', counts.rules, `${rulePct}% (${ruleCount}/${ruleLimit})`, renderRulesPreview(ruleCount, rulePct, ruleClass))}
+        ${dashSection('sensors', 'Sensors', counts.sensors, '', renderSensorsPreview())}
+        ${dashSection('whitelist', 'Whitelist', counts.whitelist, '', renderWhitelistPreview())}
+        ${dashSection('entertainment', 'Entertainment', counts.entertainment, '', renderEntertainmentPreview())}
+      </div>
+    </details>`;
+  document.querySelector('#header-body details').open = Boolean(detailsOpen);
+}
+
+function activeSection() {
+  return NAV_SECTIONS.find(section => section.views.some(([tab]) => tab === currentTab));
+}
+
+function renderNavigation() {
+  const active = activeSection();
+  document.getElementById('nav').innerHTML = NAV_SECTIONS.map(section =>
+    `<button class="${active === section ? 'active' : ''}" onclick="switchSection('${section.id}')">${section.label}</button>`
+  ).join('');
+  document.getElementById('subnav').innerHTML = active.views.length > 1 ? active.views.map(([tab, label]) =>
+    `<button class="${currentTab === tab ? 'active' : ''}" onclick="switchTab('${tab}')">${label}</button>`
+  ).join('') : '';
 }
 
 function updateTabLabel() {
-  const labels = { overview:'Overview', remotes:'Remotes', rules:'Rules', sensors:'Sensors', resourcelinks:'Resourcelinks', whitelist:'Whitelist', entertainment:'Entertainment', cleanup:'Cleanup' };
-  const el = document.getElementById('header-tab-label');
-  if (el) el.textContent = labels[currentTab] || '';
+  const section = activeSection();
+  const view = section.views.find(([tab]) => tab === currentTab);
+  document.getElementById('header-tab-label').textContent = section.views.length > 1 ? `${section.label} / ${view[1]}` : section.label;
 }
 
 function toggleHeader() {
   document.getElementById('header').classList.toggle('expanded');
 }
 
+function switchSection(id) {
+  const section = NAV_SECTIONS.find(item => item.id === id);
+  switchTab(_lastSectionView[id] || section.views[0][0]);
+}
+
 function switchTab(tab) {
   currentTab = tab;
-  document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  _lastSectionView[activeSection().id] = tab;
+  renderNavigation();
   updateTabLabel();
   renderTab();
 }
@@ -628,6 +708,10 @@ function renderTab() {
   };
   c.innerHTML = (renderers[currentTab] || renderOverview)();
   initDragDrop();
+  if (currentTab === 'rules') {
+    for (const [key, value] of Object.entries(_ruleFilters)) document.getElementById(`rule-${key}`).value = value;
+    filterRules();
+  }
   if (currentTab === 'remotes') initRemotes();
 }
 
@@ -638,6 +722,40 @@ function renderTab() {
 // On drop, the new order is saved via saveLightOrder/saveSceneOrder and re-rendered.
 // ─────────────────────────────────────────────────────────────
 let _dragData = null;
+let _buttonDropSaving = false;
+let _saveStatusTimer = null;
+
+function setButtonSaveStatus(message, kind) {
+  clearTimeout(_saveStatusTimer);
+  const status = document.getElementById('save-status');
+  status.textContent = message;
+  status.className = `visible ${kind}`;
+  if (kind !== 'saving') _saveStatusTimer = setTimeout(() => status.classList.remove('visible'), 5000);
+}
+
+async function saveDroppedScene(zone, remoteId, btnNum, sceneId, eventCode, cycleIdx) {
+  if (_buttonDropSaving) return;
+  _buttonDropSaving = true;
+  zone.classList.add('saving');
+  zone.setAttribute('aria-busy', 'true');
+  document.getElementById('notice').classList.remove('visible');
+  const evCode = eventCode ?? btnNum * 1000 + SHORT_RELEASE;
+  const target = `${state.sensors?.[remoteId]?.name || remoteId} ${BUTTON_NAMES[btnNum] || `Button ${btnNum}`} ${EVENT_NAMES[evCode % 10] || evCode}`;
+  setButtonSaveStatus(`Saving to ${target}...`, 'saving');
+  try {
+    const changed = cycleIdx != null
+      ? await dropSceneOnCycleStep(remoteId, btnNum, sceneId, cycleIdx, eventCode)
+      : await dropSceneOnButton(remoteId, btnNum, sceneId, eventCode);
+    setButtonSaveStatus(changed === false ? 'No changes made.' : `Saved to ${target}.`, changed === false ? 'idle' : 'done');
+  } catch (error) {
+    showError(error);
+    setButtonSaveStatus(`Save failed for ${target}.`, 'error');
+  } finally {
+    _buttonDropSaving = false;
+    zone.classList.remove('saving');
+    zone.removeAttribute('aria-busy');
+  }
+}
 
 function initDragDrop() {
   // Light cards
@@ -649,7 +767,7 @@ function initDragDrop() {
         card.style.opacity = '0.4';
         e.dataTransfer.effectAllowed = 'move';
       });
-      card.addEventListener('dragend', () => { card.style.opacity = ''; });
+      card.addEventListener('dragend', () => { card.style.opacity = ''; _dragData = null; });
     });
     grid.addEventListener('dragover', e => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; });
     grid.addEventListener('drop', e => {
@@ -667,15 +785,20 @@ function initDragDrop() {
     });
   });
   // Scene cards
-  document.querySelectorAll('[data-scene-grid]').forEach(grid => {
-    grid.querySelectorAll('.scene-card.draggable').forEach(card => {
-      card.addEventListener('dragstart', e => {
-        _dragData = { type: 'scene', id: card.dataset.sceneId };
-        card.style.opacity = '0.4';
-        e.dataTransfer.effectAllowed = 'move';
-      });
-      card.addEventListener('dragend', () => { card.style.opacity = ''; });
+  document.querySelectorAll('.scene-card.draggable[data-scene-id], .sequence-chip[draggable]').forEach(card => {
+    card.addEventListener('dragstart', e => {
+      _dragData = { type: 'scene', id: card.dataset.sceneId };
+      card.style.opacity = '0.4';
+      e.dataTransfer.setData('text/plain', card.dataset.sceneId);
+      e.dataTransfer.effectAllowed = 'copyMove';
     });
+    card.addEventListener('dragend', () => {
+      card.style.opacity = '';
+      _dragData = null;
+      document.querySelectorAll('.drag-over').forEach(zone => zone.classList.remove('drag-over'));
+    });
+  });
+  document.querySelectorAll('[data-scene-grid]').forEach(grid => {
     grid.addEventListener('dragover', e => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; });
     grid.addEventListener('drop', e => {
       e.preventDefault();
@@ -687,8 +810,36 @@ function initDragDrop() {
       if (fromIdx === -1 || fromIdx === toIdx) return;
       ids.splice(toIdx, 0, ids.splice(fromIdx, 1)[0]);
       saveSceneOrder(ids);
+      if (_dragData.id.startsWith('_seq_')) {
+        const sequences = new Map(getSequences().map(seq => [seq.id, seq]));
+        saveSequences(ids.filter(id => sequences.has(id)).map(id => sequences.get(id)));
+      }
       renderTab();
       _dragData = null;
+    });
+  });
+
+  document.querySelectorAll('[data-sequence-strip]').forEach(strip => {
+    strip.addEventListener('dragover', e => {
+      if (!_dragData?.id.startsWith('_seq_')) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      strip.querySelectorAll('.drag-over').forEach(chip => chip.classList.remove('drag-over'));
+      e.target.closest('.sequence-chip')?.classList.add('drag-over');
+    });
+    strip.addEventListener('drop', e => {
+      e.preventDefault();
+      const id = _dragData?.id;
+      if (!id?.startsWith('_seq_')) return;
+      const sequences = getSequences();
+      const from = sequences.findIndex(seq => seq.id === id);
+      const target = e.target.closest('.sequence-chip');
+      const to = target ? sequences.findIndex(seq => seq.id === target.dataset.sceneId) : sequences.length - 1;
+      _dragData = null;
+      if (from < 0 || to < 0 || from === to) return;
+      sequences.splice(to, 0, sequences.splice(from, 1)[0]);
+      saveSequenceDisplayOrder(sequences);
+      renderTab();
     });
   });
 
@@ -697,8 +848,8 @@ function initDragDrop() {
     zone.addEventListener('dragover', e => {
       if (_dragData?.type === 'scene') {
         e.preventDefault();
-        e.dataTransfer.dropEffect = 'copy';
-        zone.classList.add('drag-over');
+        e.dataTransfer.dropEffect = _buttonDropSaving ? 'none' : 'copy';
+        if (!_buttonDropSaving) zone.classList.add('drag-over');
       }
     });
     zone.addEventListener('dragleave', () => { zone.classList.remove('drag-over'); });
@@ -710,14 +861,10 @@ function initDragDrop() {
       const remoteId = zone.dataset.remoteId;
       const btnNum = parseInt(zone.dataset.btnNum);
       const sceneId = _dragData.id;
-      const cycleIdx = zone.dataset.cycleIdx;
+      const cycleIdx = zone.dataset.cycleIdx != null ? parseInt(zone.dataset.cycleIdx) : null;
       const eventCode = zone.dataset.eventCode ? parseInt(zone.dataset.eventCode) : null;
       _dragData = null;
-      if (cycleIdx != null) {
-        dropSceneOnCycleStep(remoteId, btnNum, sceneId, parseInt(cycleIdx), eventCode);
-      } else {
-        dropSceneOnButton(remoteId, btnNum, sceneId, eventCode);
-      }
+      saveDroppedScene(zone, remoteId, btnNum, sceneId, eventCode, cycleIdx);
     });
   });
 
@@ -768,9 +915,9 @@ function initDragDrop() {
 
 // ─────────────────────────────────────────────────────────────
 // Overview / Dashboard.
-// The main landing page. Shows rooms with their lights and scenes alongside
-// remotes. The expandable header shows Rules/Sensors/Whitelist/Entertainment
-// previews and bridge status.
+// The Overview shows draggable Sequences above Rooms and Switches,
+// with Lights and Scenes beside Switches. The expandable Header offers
+// Bridge status and resource previews.
 // ─────────────────────────────────────────────────────────────
 function toggleCollapsibleHolon(header) {
   const body = header.nextElementSibling;
@@ -780,9 +927,10 @@ function toggleCollapsibleHolon(header) {
 
 function renderOverview() {
   return `
-    <div style="margin-bottom:8px;display:flex;gap:6px"><button class="btn sm" onclick="createGroup()">+ Create Group</button><button class="btn sm danger" onclick="deleteHeEffectScenes()">Clean Up HE Effect Scenes</button></div>
-    <div class="split-layout">
+    ${renderSequenceShelf()}
+    <div class="split-layout overview-layout">
       <div class="split-left">
+        <div style="margin-bottom:8px"><button class="btn sm" onclick="createGroup()">+ Create Group</button></div>
         ${renderLeftPanel()}
       </div>
       <div class="split-right">
@@ -790,6 +938,17 @@ function renderOverview() {
       </div>
     </div>
   `;
+}
+
+function renderSequenceShelf() {
+  const sequences = getSequences();
+  const chips = sequences.map(seq => `<button class="sequence-chip" draggable="true" data-scene-id="${escapeHtml(seq.id)}" onclick="editSequence('${seq.id}')" title="Drag to a switch button or click to edit">
+    <span>${escapeHtml(seq.name)}</span><span class="muted">${seq.sceneIds.length} steps</span>
+  </button>`).join('');
+  return `<div class="sequence-shelf">
+    <div class="sequence-shelf-header"><strong>Sequences</strong><span class="muted">Drag onto switch buttons, or reorder here</span><button class="btn sm" style="margin-left:auto" onclick="editSequence(null)">+ Sequence</button></div>
+    <div class="sequence-strip" data-sequence-strip>${chips || '<span class="muted">Create a sequence to drag onto a switch.</span>'}</div>
+  </div>`;
 }
 
 function dashSection(tab, title, count, summary, body) {
@@ -895,8 +1054,8 @@ const KIND_LABELS = {
 
 // ─────────────────────────────────────────────────────────────
 // Sequence cards: reusable named chains of scenes/palettes stored in
-// localStorage. A sequence can be dragged onto a remote button to assign
-// the entire cycle at once, simplifying multi-press configuration.
+// localStorage. A Sequence of Bridge Scenes from the selected Room can be
+// dragged onto a Switch button to assign the entire Cycle at once.
 // IDs are prefixed with "_seq_" to distinguish from other scene types.
 // ─────────────────────────────────────────────────────────────
 const SEQ_KEY = 'hue_sequences';
@@ -908,6 +1067,16 @@ function getSequences() {
 
 function saveSequences(seqs) {
   localStorage.setItem(SEQ_KEY, JSON.stringify(seqs));
+}
+
+function saveSequenceDisplayOrder(seqs) {
+  saveSequences(seqs);
+  const order = loadOrder();
+  if (!order.scenes_global) return;
+  const ids = seqs.map(seq => seq.id);
+  let next = 0;
+  order.scenes_global = order.scenes_global.map(id => ids.includes(id) ? ids[next++] : id);
+  saveOrder(order);
 }
 
 function getSequence(id) {
@@ -1138,11 +1307,17 @@ function renderRoomSelector() {
   const buttons = realGroups.map(([gid, g]) => {
     const lights = g.lights || [];
     const onCount = lights.filter(lid => state.lights?.[lid]?.state?.on).length;
+    const dots = lights.map(lid => {
+      const light = state.lights?.[lid];
+      const on = !!light?.state?.on;
+      return `<span class="room-light-dot${on ? ' on' : ''}" title="${escapeHtml(light?.name || `Light ${lid}`)}: ${on ? 'on' : 'off'}" aria-hidden="true"></span>`;
+    }).join('');
     const selected = String(_selectedRoom) === String(gid);
-    return `<div class="room-pick${selected ? ' selected' : ''}" data-room-id="${gid}" onclick="selectRoom('${gid}')">
+    return `<button type="button" class="room-pick${selected ? ' selected' : ''}" data-room-id="${gid}" aria-pressed="${selected}" onclick="selectRoom('${gid}')">
       <span class="room-pick-name">${g.name}</span>
       <span class="room-pick-count">${onCount}/${lights.length} ${g.type === 'Entertainment' ? 'area' : 'room'}</span>
-    </div>`;
+      <span class="room-pick-dots" role="img" aria-label="${onCount} of ${lights.length} lights on">${dots}</span>
+    </button>`;
   }).join('');
   return `<div class="room-selector">${buttons}</div>`;
 }
@@ -1267,20 +1442,19 @@ function renderScenes() {
   if (savedSceneOrder) {
     const known = new Set(allIds);
     // Filter saved order, but also check by name for builtin dedup
-    orderedIds = savedSceneOrder.filter(id => {
-      if (id.startsWith('_pal_') || id.startsWith('_seq_')) return known.has(id);
+    const orderedBuiltinNames = new Set();
+    orderedIds = savedSceneOrder.map(id => {
+      if (id.startsWith('_pal_') || id.startsWith('_seq_')) return known.has(id) ? id : null;
       const s = scenes[id];
-      if (!s) return false;
-      const kind = classifyScene(id, s);
-      if (kind === 'he-effect') return false;
-      if (kind === 'builtin') {
+      if (!s || classifyScene(id, s) === 'he-effect') return null;
+      if (classifyScene(id, s) === 'builtin') {
         // Accept if this is the first builtin with this name in the list
-        if (seenBuiltinNames.has(s.name)) return false;
-        seenBuiltinNames.add(s.name);
-        return true;
+        if (orderedBuiltinNames.has(s.name)) return null;
+        orderedBuiltinNames.add(s.name);
+        return builtinSceneForRoom(s.name, gid);
       }
-      return known.has(id);
-    });
+      return known.has(id) ? id : null;
+    }).filter(Boolean);
     for (const id of allIds) if (!orderedIds.includes(id)) orderedIds.push(id);
   } else {
     orderedIds = allIds;
@@ -1300,8 +1474,7 @@ function renderScenes() {
   }).join('');
   const animCards = _rlAnimGroups.map(g => animGroupCard(g, gid)).join('');
   const animSection = animCards ? `<div class="anim-grid" style="margin-top:8px">${animCards}</div>` : '';
-  const seqBtn = `<button class="btn sm" style="margin-top:8px;margin-bottom:4px" onclick="editSequence(null)">+ Create Sequence</button>`;
-  return `${seqBtn}<div class="scene-grid" style="margin-top:4px" data-scene-grid="global">${cards}</div>${animSection}`;
+  return `<div class="scene-grid" style="margin-top:8px" data-scene-grid="global">${cards}</div>${animSection}`;
 }
 
 // sceneCardForPalette: renders a palette scene card.
@@ -1321,15 +1494,14 @@ function sceneCardForPalette(p, gid) {
     <div class="colors">${segs}</div>
     <span class="name" title="${p.name}">${p.name}</span>
     <div class="meta">
-      <span class="cycle-glyph">&#x21BB;</span>
-      <span class="power-glyph${isAnim?' on':''}" onclick="event.stopPropagation(); toggleAnimation('${animKey}','pal','${p.id}','${gid}')" title="Cycle on/off">&#x23FB;</span>
+      <button type="button" class="cycle-toggle${isAnim?' on':''}" aria-pressed="${isAnim}" onclick="event.stopPropagation(); toggleAnimation('${animKey}','pal','${p.id}','${gid}')" title="${isAnim?'Stop':'Start'} browser color cycle (every 2 seconds)">&#x21BB; Cycle ${isAnim?'On':'Off'}</button>
     </div>
   </div>`;
 }
 
 // sceneCardForSequence: renders a sequence card showing a combined color bar
-// from all member scenes/palettes. Draggable onto remote buttons to assign
-// the entire cycle. Clicking applies the first scene in the sequence to the room.
+// from all member Scenes/Palettes. Draggable onto Switch buttons when the
+// steps are Bridge Scenes for that Room. Clicking applies the first step.
 function sceneCardForSequence(seq, gid) {
   const kind = 'sequence';
   // Build a combined color bar: each member scene contributes its color segments
@@ -1411,7 +1583,7 @@ function editSequence(seqId) {
     const sname = sid.startsWith('_pal_')
       ? PALETTE_SCENES.find(p => p.id === sid)?.name || sid
       : scenes[sid]?.name || sid;
-    return `<div class="cycle-list-item" data-seq-idx="${idx}">
+    return `<div class="cycle-list-item sequence-step" draggable="true" data-seq-idx="${idx}">
       <span class="muted">${idx + 1}.</span>
       <span class="pill">${sname}</span>
       <span class="cycle-remove" onclick="seqRemoveScene(${idx})" style="cursor:pointer;color:var(--danger)">&times;</span>
@@ -1428,6 +1600,7 @@ function editSequence(seqId) {
     </div>
     <div class="form-row">
       <label>Scenes in sequence (in cycle order)</label>
+      <p class="muted">Drag steps to reorder. Switch buttons accept bridge scenes from the selected room, not local palettes.</p>
       <div class="cycle-list" id="seq-scenes">${selectedHtml || '<p class="muted">No scenes yet. Add some below.</p>'}</div>
     </div>
     <div class="cycle-add-row">
@@ -1439,6 +1612,43 @@ function editSequence(seqId) {
       <button class="btn sm" onclick="closeDialog()">Cancel</button>
     </div>
   `);
+  initSequenceStepDrag();
+}
+
+function initSequenceStepDrag() {
+  const list = document.getElementById('seq-scenes');
+  let from = null;
+  list.addEventListener('dragstart', e => {
+    const item = e.target.closest('.sequence-step');
+    if (!item) return;
+    from = Number(item.dataset.seqIdx);
+    e.dataTransfer.setData('text/plain', String(from));
+    e.dataTransfer.effectAllowed = 'move';
+  });
+  list.addEventListener('dragover', e => {
+    if (from === null) return;
+    const item = e.target.closest('.sequence-step');
+    if (!item) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    list.querySelectorAll('.drag-over').forEach(step => step.classList.remove('drag-over'));
+    item.classList.add('drag-over');
+  });
+  list.addEventListener('drop', e => {
+    const item = e.target.closest('.sequence-step');
+    if (from === null || !item) return;
+    e.preventDefault();
+    const to = Number(item.dataset.seqIdx);
+    if (to !== from) {
+      _seqEditIds.splice(to, 0, _seqEditIds.splice(from, 1)[0]);
+      seqRenderEditList();
+    }
+    from = null;
+  });
+  list.addEventListener('dragend', () => {
+    from = null;
+    list.querySelectorAll('.drag-over').forEach(step => step.classList.remove('drag-over'));
+  });
 }
 
 function seqAddScene() {
@@ -1469,7 +1679,7 @@ function seqRenderEditList() {
     const sname = sid.startsWith('_pal_')
       ? PALETTE_SCENES.find(p => p.id === sid)?.name || sid
       : scenes[sid]?.name || sid;
-    return `<div class="cycle-list-item" data-seq-idx="${idx}">
+    return `<div class="cycle-list-item sequence-step" draggable="true" data-seq-idx="${idx}">
       <span class="muted">${idx + 1}.</span>
       <span class="pill">${sname}</span>
       <span class="cycle-remove" onclick="seqRemoveScene(${idx})" style="cursor:pointer;color:var(--danger)">&times;</span>
@@ -1549,8 +1759,7 @@ function sceneCardForRoom(id, s, gid) {
     ${sceneColors(displayScene)}
     <span class="name" title="${s.name||'?'}">${s.name || '?'}</span>
     <div class="meta">
-      <span class="cycle-glyph">&#x21BB;</span>
-      <span class="power-glyph${isAnim?' on':''}" onclick="event.stopPropagation(); toggleAnimation('${animKey}','scene','${id}','${gid}')" title="Cycle on/off">&#x23FB;</span>
+      <button type="button" class="cycle-toggle${isAnim?' on':''}" aria-pressed="${isAnim}" onclick="event.stopPropagation(); toggleAnimation('${animKey}','scene','${id}','${gid}')" title="${isAnim?'Stop':'Start'} browser color cycle (every 2 seconds)">&#x21BB; Cycle ${isAnim?'On':'Off'}</button>
     </div>
   </div>`;
 }
@@ -1721,6 +1930,7 @@ function toggleAnimation(key, type, id, gid) {
     };
     tick(); // apply immediately
     _animations[key] = { timer: setInterval(tick, ANIM_INTERVAL), type, id, gid };
+    renderTab();
   }
 }
 
@@ -2691,8 +2901,7 @@ function renderRemoteAccordion() {
             ${cfgBadge}
             ${allEvCfgs.map(c => `<span class="btn-cfg-badge" title="${EVENT_NAMES[c.evCode % 10] || c.evCode}">${c.cfg.mode}:${EVENT_NAMES[c.evCode % 10] || c.evCode}<span class="cfg-clear" onclick="event.stopPropagation();clearButtonConfig('${id}', ${btnNum}, ${c.evCode})" title="Clear">&times;</span></span>`).join('')}
             ${!hasAnyCfg && eventRows.length === 0 ? '<span class="btn-drop-hint">drag scene here</span>' : ''}
-            <button class="btn sm" onclick="configureButton('${id}', ${btnNum})">Config</button>
-            ${cfg ? `<button class="btn sm danger" onclick="clearButtonConfig('${id}', ${btnNum})">Clear</button>` : ''}
+            <span class="btn-actions"><button class="btn sm" onclick="configureButton('${id}', ${btnNum})">Config</button>${cfg ? `<button class="btn sm danger" onclick="clearButtonConfig('${id}', ${btnNum})">Clear</button>` : ''}</span>
           </div>
           <div class="btn-events">${eventRows.join('')}</div>
           <div class="btn-config-toggle" onclick="this.classList.toggle('open'); this.nextElementSibling.classList.toggle('open')">Config &amp; Rules (${btnRules.length} rules)</div>
@@ -2790,6 +2999,21 @@ async function dropSceneOnRoom(gid, sceneId) {
   await recallSceneToRoom(sceneId, gid);
 }
 
+function sequenceScenesForRoom(sceneIds, gid) {
+  const ids = sceneIds.map(id => {
+    const scene = state.scenes?.[id];
+    if (!scene) return null;
+    const roomId = BUILTIN_SCENES.has(scene.name) ? builtinSceneForRoom(scene.name, gid) : id;
+    const roomScene = state.scenes?.[roomId];
+    return roomScene && (!roomScene.group || String(roomScene.group) === String(gid)) ? roomId : null;
+  });
+  if (ids.some(id => !id)) {
+    alert('Switch cycles require bridge scenes for the selected room. Local palettes and scenes from other rooms cannot be assigned.');
+    return null;
+  }
+  return ids;
+}
+
 // dropSceneOnCycleStep: called when a scene is dropped onto a specific cycle step row.
 // Inserts the scene at the given position in the cycle, or appends if at the end.
 async function dropSceneOnCycleStep(remoteId, btnNum, sceneId, cycleIdx, eventCode) {
@@ -2801,28 +3025,31 @@ async function dropSceneOnCycleStep(remoteId, btnNum, sceneId, cycleIdx, eventCo
   // If a sequence was dropped, insert all its scenes at the given position
   if (sceneId.startsWith('_seq_')) {
     const seq = getSequence(sceneId);
-    if (!seq || !seq.sceneIds?.length) return;
+    if (!seq || !seq.sceneIds?.length) return false;
     const existing = getButtonConfig(remoteId, btnNum, evCode);
     if (existing?.mode === 'cycle' && existing.sceneIds) {
       // Insert all sequence scenes at the cycle position
-      const newIds = [...existing.sceneIds];
-      newIds.splice(cycleIdx, 0, ...seq.sceneIds.filter(id => !newIds.includes(id)));
       const groupId = existing.groupId || _selectedRoom;
+      const steps = sequenceScenesForRoom(seq.sceneIds, groupId);
+      if (!steps) return false;
+      const newIds = [...existing.sceneIds];
+      const additions = steps.filter(id => !newIds.includes(id));
+      if (!additions.length) return false;
+      newIds.splice(cycleIdx, 0, ...additions);
       await cleanupButtonConfig(remoteId, btnNum, evCode);
       const config = await saveButtonCycle(remoteId, btnNum, evCode, groupId, newIds, s, `${btnName} ${evLabel}`);
       if (config) saveButtonConfigLocal(remoteId, btnNum, config, evCode);
-      loadState();
-      return;
+      await loadState();
+      return true;
     }
     // No existing cycle — assign the whole sequence as a new cycle
-    await dropSceneOnButton(remoteId, btnNum, sceneId, evCode);
-    return;
+    return dropSceneOnButton(remoteId, btnNum, sceneId, evCode);
   }
 
   const existing = getButtonConfig(remoteId, btnNum, evCode);
 
   if (existing?.mode === 'cycle' && existing.sceneIds) {
-    if (existing.sceneIds.includes(sceneId)) return;
+    if (existing.sceneIds.includes(sceneId)) return false;
     // Insert at specific position or append
     if (cycleIdx >= existing.sceneIds.length) {
       existing.sceneIds.push(sceneId);
@@ -2835,10 +3062,10 @@ async function dropSceneOnCycleStep(remoteId, btnNum, sceneId, cycleIdx, eventCo
     if (config) saveButtonConfigLocal(remoteId, btnNum, config, evCode);
   } else {
     // No existing cycle config — fall through to normal drop
-    await dropSceneOnButton(remoteId, btnNum, sceneId, evCode);
-    return;
+    return dropSceneOnButton(remoteId, btnNum, sceneId, evCode);
   }
-  loadState();
+  await loadState();
+  return true;
 }
 
 // convertToCycle: deletes existing bridge rules for a button event so the button
@@ -2880,13 +3107,15 @@ async function dropSceneOnButton(remoteId, btnNum, sceneId, eventCode) {
   // If a sequence was dropped, assign the entire cycle at once
   if (sceneId.startsWith('_seq_')) {
     const seq = getSequence(sceneId);
-    if (!seq || !seq.sceneIds?.length) return;
+    if (!seq || !seq.sceneIds?.length) return false;
     const groupId = _selectedRoom;
+    const steps = sequenceScenesForRoom(seq.sceneIds, groupId);
+    if (!steps) return false;
     await cleanupButtonConfig(remoteId, btnNum, evCode);
-    const config = await saveButtonCycle(remoteId, btnNum, evCode, groupId, seq.sceneIds, s, `${btnName} ${evLabel}`);
+    const config = await saveButtonCycle(remoteId, btnNum, evCode, groupId, steps, s, `${btnName} ${evLabel}`);
     if (config) saveButtonConfigLocal(remoteId, btnNum, config, evCode);
-    loadState();
-    return;
+    await loadState();
+    return true;
   }
 
   const sceneName = state.scenes?.[sceneId]?.name || sceneId;
@@ -2898,7 +3127,7 @@ async function dropSceneOnButton(remoteId, btnNum, sceneId, eventCode) {
     if (config) saveButtonConfigLocal(remoteId, btnNum, config, evCode);
   } else if (existing.mode === 'scene') {
     // Second drop on a scene-mode event: convert to cycle mode
-    if (existing.sceneId === sceneId) return; // same scene, no-op
+    if (existing.sceneId === sceneId) return false; // same scene, no-op
     const groupId = state.scenes?.[existing.sceneId]?.group || state.scenes?.[sceneId]?.group || _selectedRoom;
     const sceneIds = [existing.sceneId, sceneId];
     await cleanupButtonConfig(remoteId, btnNum, evCode);
@@ -2906,15 +3135,18 @@ async function dropSceneOnButton(remoteId, btnNum, sceneId, eventCode) {
     if (config) saveButtonConfigLocal(remoteId, btnNum, config, evCode);
   } else if (existing.mode === 'cycle') {
     // Additional drop on a cycle-mode event: append scene
-    if (existing.sceneIds?.includes(sceneId)) return; // already in cycle
+    if (existing.sceneIds?.includes(sceneId)) return false; // already in cycle
     existing.sceneIds = existing.sceneIds || [];
     existing.sceneIds.push(sceneId);
     const groupId = existing.groupId || _selectedRoom;
     await cleanupButtonConfig(remoteId, btnNum, evCode);
     const config = await saveButtonCycle(remoteId, btnNum, evCode, groupId, existing.sceneIds, s, `${btnName} ${evLabel}`);
     if (config) saveButtonConfigLocal(remoteId, btnNum, config, evCode);
+  } else {
+    return false;
   }
-  loadState();
+  await loadState();
+  return true;
 }
 
 function renderRemotes() {
@@ -3378,6 +3610,24 @@ async function saveButtonConfig(sensorId, btnNum) {
   loadState();
 }
 
+const HUE_V1_NAME_LIMIT = 32;
+function bridgeGeneratedName(label, suffix) {
+  const tail = ` ${suffix}`;
+  const encoder = new TextEncoder();
+  let prefix = '';
+  for (const char of label.replace(/^Switch\s+/i, '').replaceAll('/', ' ')) {
+    if (encoder.encode(prefix + char + tail).length > HUE_V1_NAME_LIMIT) break;
+    prefix += char;
+  }
+  return prefix.trimEnd() + tail;
+}
+
+// bridgePostId: extracts the created resource id from a v1 API create response.
+// The bridge returns an array [{success:{id:"N"}}], not a bare object.
+function bridgePostId(resp) {
+  return resp?.success?.id ?? resp?.[0]?.success?.id ?? null;
+}
+
 async function saveButtonToggle(sensorId, btnNum, eventCode, groupId, s, btnName) {
   const gname = state.groups?.[groupId]?.name || groupId;
   const ruleBase = {
@@ -3390,21 +3640,22 @@ async function saveButtonToggle(sensorId, btnNum, eventCode, groupId, s, btnName
   };
   const ruleOn = await v1Post('rules', {
     ...ruleBase,
-    name: `${s.name} ${btnName} toggle ON`,
+    name: bridgeGeneratedName(`${s.name} ${btnName}`, `${sensorId}-${eventCode}-on`),
     conditions: [...ruleBase.conditions,
       { address: `/groups/${groupId}/state/all_on`, operator: 'eq', value: 'false' }],
     actions: [{ address: `/groups/${groupId}/action`, method: 'PUT', body: { on: true } }],
   });
-  const ruleIds = [ruleOn.success.id];
+  const ruleIds = [bridgePostId(ruleOn)].filter(Boolean);
   saveButtonConfigLocal(sensorId, btnNum, { mode: 'toggle', groupId, ruleIds, eventCode });
   const ruleOff = await v1Post('rules', {
     ...ruleBase,
-    name: `${s.name} ${btnName} toggle OFF`,
+    name: bridgeGeneratedName(`${s.name} ${btnName}`, `${sensorId}-${eventCode}-off`),
     conditions: [...ruleBase.conditions,
       { address: `/groups/${groupId}/state/all_on`, operator: 'eq', value: 'true' }],
     actions: [{ address: `/groups/${groupId}/action`, method: 'PUT', body: { on: false } }],
   });
-  ruleIds.push(ruleOff.success.id);
+  const offId = bridgePostId(ruleOff);
+  if (offId) ruleIds.push(offId);
   return { mode: 'toggle', groupId, ruleIds, eventCode };
 }
 
@@ -3412,7 +3663,7 @@ async function saveButtonScene(sensorId, btnNum, eventCode, sceneId, s, btnName)
   const scene = state.scenes?.[sceneId];
   const addr = scene?.group ? `/groups/${scene.group}/action` : `/groups/0/action`;
   const resp = await v1Post('rules', {
-    name: `${s.name} ${btnName} scene ${scene?.name || sceneId}`,
+    name: bridgeGeneratedName(`${s.name} ${scene?.name || sceneId}`, `${sensorId}-${eventCode}-s${String(sceneId).slice(-4)}`),
     conditions: [
       { address: `/sensors/${sensorId}/state/buttonevent`, operator: 'eq', value: String(eventCode) },
       { address: `/sensors/${sensorId}/state/lastupdated`, operator: 'dx' },
@@ -3422,19 +3673,22 @@ async function saveButtonScene(sensorId, btnNum, eventCode, sceneId, s, btnName)
     recycle: false,
   });
   const ruleIds = [];
-  if (resp?.success?.id) ruleIds.push(resp.success.id);
+  const newRuleId = bridgePostId(resp);
+  if (newRuleId) ruleIds.push(newRuleId);
   return { mode: 'scene', sceneId, ruleIds, eventCode };
 }
 
 async function saveButtonCycle(sensorId, btnNum, eventCode, groupId, sceneIds, s, btnName, storageEventCode = eventCode) {
   const counterResp = await v1Post('sensors', {
-    name: `${s.name} ${btnName} cycle counter`,
+    name: bridgeGeneratedName(`${s.name} ${btnName}`, `${sensorId}-${eventCode}-counter`),
     type: 'CLIPGenericStatus',
     modelid: 'PHA_STATE',
+    manufacturername: 'hue-config-thing',
     swversion: '1.0',
     uniqueid: `cyclecounter_${sensorId}_${btnNum}_${eventCode}`,
   });
-  const counterSensorId = counterResp.success.id;
+  const counterSensorId = bridgePostId(counterResp);
+  if (!counterSensorId) throw new Error('Bridge did not return a counter sensor id');
   const config = { mode: 'cycle', groupId, sceneIds: [...sceneIds], counterSensorId, ruleIds: [], eventCode };
   saveButtonConfigLocal(sensorId, btnNum, config, storageEventCode);
   await v1Put(`sensors/${counterSensorId}/state`, { status: 0 });
@@ -3446,7 +3700,7 @@ async function saveButtonCycle(sensorId, btnNum, eventCode, groupId, sceneIds, s
     const scene = state.scenes?.[sceneIds[i]];
     const sceneName = scene?.name || sceneIds[i];
     const resp = await v1Post('rules', {
-      name: `${s.name} ${btnName} cycle ${i + 1}/${n} ${sceneName}`,
+      name: bridgeGeneratedName(`${s.name} ${sceneName}`, `${sensorId}-${eventCode}-c${i + 1}-${String(sceneIds[i]).slice(-4)}`),
       conditions: [
         { address: `/sensors/${sensorId}/state/buttonevent`, operator: 'eq', value: String(eventCode) },
         { address: `/sensors/${sensorId}/state/lastupdated`, operator: 'dx' },
@@ -3459,7 +3713,9 @@ async function saveButtonCycle(sensorId, btnNum, eventCode, groupId, sceneIds, s
       status: 'enabled',
       recycle: false,
     });
-    ruleIds.push(resp.success.id);
+    const ruleId = bridgePostId(resp);
+    if (!ruleId) throw new Error(`Bridge did not return a rule id for step ${i + 1}`);
+    ruleIds.push(ruleId);
     saveButtonConfigLocal(sensorId, btnNum, config, storageEventCode);
   }
   return config;
@@ -3505,48 +3761,84 @@ function initRemotes() {
 // percentage. Rules can be created/edited/deleted here, including raw JSON
 // editing for conditions and actions.
 // ─────────────────────────────────────────────────────────────
+const _ruleFilters = { search: '', status: '', type: '', owner: '' };
+const _expandedRuleIds = new Set();
 function renderRules() {
   const rules = state.rules || {};
   const whitelist = state.whitelist || {};
-  const rows = Object.entries(rules).map(([id, r]) => {
-    const ownerName = whitelist[r.owner]?.name || r.owner?.slice(0, 12) + '...';
+  const entries = Object.entries(rules);
+  const types = [...new Set(entries.map(([_, r]) => classifyRule(r)))].sort();
+  const owners = [...new Set(entries.map(([_, r]) => r.owner).filter(Boolean))].sort();
+  const rows = entries.map(([id, r]) => {
+    const ownerName = whitelist[r.owner]?.name || (r.owner ? r.owner.slice(0, 12) + '...' : 'Unknown');
     const ruleType = classifyRule(r);
-    const conds = (r.conditions || []).map(c => {
-      if (c.address?.includes('/buttonevent')) return `btn=${c.value}`;
-      if (c.operator === 'dx') return `${c.address?.split('/').pop()} changed`;
-      if (c.operator === 'ddx') return `delayed ${c.value}`;
-      return `${c.address?.split('/').slice(-2).join('/')} ${c.operator} ${c.value||''}`;
-    }).join(' AND ');
-    const acts = (r.actions || []).map(a => {
-      const addr = a.address?.split('/').slice(0, -1).join('/');
-      return `${a.method} ${addr}`;
-    }).join('; ');
-    return `<tr>
+    return `<tr class="rule-row" data-rule-id="${id}" data-expanded="${_expandedRuleIds.has(id)}" data-status="${escapeHtml(r.status || '')}" data-type="${ruleType}" data-owner="${escapeHtml(r.owner || '')}">
       <td>${id}</td>
-      <td><span class="badge blue" style="margin-right:4px">${ruleType}</span>${r.name || '-'}</td>
-      <td class="muted">${ownerName}</td>
-      <td><span class="badge ${r.status==='enabled'?'green':'red'}">${r.status}</span></td>
-      <td class="muted mono" style="font-size:11px">${conds}</td>
-      <td class="mono" style="font-size:11px">${acts}</td>
+      <td><span class="badge blue" style="margin-right:4px">${ruleType}</span>${escapeHtml(r.name || '-')}
+        <div class="muted" style="font-size:10px">${escapeHtml(ownerName)}</div></td>
+      <td><span class="badge ${r.status==='enabled'?'green':'red'}">${escapeHtml(r.status || '?')}</span></td>
       <td class="muted">${r.timestriggered || 0}</td>
-      <td class="muted">${r.lasttriggered || 'never'}</td>
+      <td class="muted">${escapeHtml(r.lasttriggered || 'never')}</td>
       <td>
+        <button class="btn sm" aria-expanded="${_expandedRuleIds.has(id)}" aria-controls="rule-detail-${id}" onclick="toggleRuleDetails(this)">Details</button>
         <button class="btn sm" onclick="toggleRule(${id})">${r.status==='enabled'?'Disable':'Enable'}</button>
         <button class="btn sm danger" onclick="deleteRule(${id})">Delete</button>
       </td>
-    </tr>`;
+    </tr><tr class="rule-detail" id="rule-detail-${id}" style="display:none"><td colspan="6">
+      <strong>Conditions</strong><pre>${escapeHtml(JSON.stringify(r.conditions || [], null, 2))}</pre>
+      <strong>Actions</strong><pre>${escapeHtml(JSON.stringify(r.actions || [], null, 2))}</pre>
+      <button class="btn sm" onclick="editRule(${id})">Edit rule</button>
+    </td></tr>`;
   }).join('');
   return `
     <div class="card">
-      <h2>Rules (${Object.keys(rules).length})
-        <button class="btn sm" style="float:right" onclick="addRule()">+ Create</button>
+      <h2>Rules (${entries.length})
+        <button class="btn sm" style="margin-left:auto" onclick="addRule()">+ Create</button>
       </h2>
-      <table>
-        <tr><th>ID</th><th>Name</th><th>Owner</th><th>Status</th><th>Conditions</th><th>Actions</th><th>Times</th><th>Last</th><th>Actions</th></tr>
+      <div class="rule-filters">
+        <input id="rule-search" type="search" placeholder="Search name, ID, conditions or actions" aria-label="Search rules" oninput="filterRules()">
+        <select id="rule-status" aria-label="Filter rule status" onchange="filterRules()"><option value="">All statuses</option><option value="enabled">Enabled</option><option value="disabled">Disabled</option></select>
+        <select id="rule-type" aria-label="Filter rule type" onchange="filterRules()"><option value="">All types</option>${types.map(type => `<option value="${type}">${type}</option>`).join('')}</select>
+        <select id="rule-owner" aria-label="Filter rule owner" onchange="filterRules()"><option value="">All owners</option>${owners.map(owner => `<option value="${escapeHtml(owner)}">${escapeHtml(whitelist[owner]?.name || (owner ? owner.slice(0, 12) + '...' : 'Unknown'))}</option>`).join('')}</select>
+        <span id="rules-visible" class="muted">${entries.length} shown</span>
+      </div>
+      <p id="rules-empty" class="muted" style="display:none">No matching rules.</p>
+      <div class="table-scroll"><table>
+        <tr><th>ID</th><th>Rule</th><th>Status</th><th>Times</th><th>Last</th><th>Actions</th></tr>
         ${rows}
-      </table>
+      </table></div>
     </div>
   `;
+}
+
+function filterRules() {
+  const search = document.getElementById('rule-search').value;
+  const query = search.trim().toLowerCase();
+  const status = document.getElementById('rule-status').value;
+  const type = document.getElementById('rule-type').value;
+  const owner = document.getElementById('rule-owner').value;
+  Object.assign(_ruleFilters, { search, status, type, owner });
+  const rows = document.querySelectorAll('.rule-row');
+  let shown = 0;
+  rows.forEach(row => {
+    const matches = (!status || row.dataset.status === status) && (!type || row.dataset.type === type) &&
+      (!owner || row.dataset.owner === owner) && (!query || (row.textContent + row.nextElementSibling.textContent).toLowerCase().includes(query));
+    row.style.display = matches ? '' : 'none';
+    row.nextElementSibling.style.display = matches && row.dataset.expanded === 'true' ? '' : 'none';
+    if (matches) shown++;
+  });
+  document.getElementById('rules-visible').textContent = `${shown} of ${rows.length} shown`;
+  document.getElementById('rules-empty').style.display = shown ? 'none' : '';
+}
+
+function toggleRuleDetails(button) {
+  const row = button.closest('tr');
+  const expanded = row.dataset.expanded !== 'true';
+  row.dataset.expanded = String(expanded);
+  if (expanded) _expandedRuleIds.add(row.dataset.ruleId);
+  else _expandedRuleIds.delete(row.dataset.ruleId);
+  button.setAttribute('aria-expanded', String(expanded));
+  row.nextElementSibling.style.display = expanded ? '' : 'none';
 }
 
 // classifyRule: determines the functional type of a rule from its conditions and actions.
@@ -3614,12 +3906,12 @@ function editRule(id) {
   const r = state.rules[id];
   showDialog(`
     <h2>Edit Rule ${id}</h2>
-    <div class="form-row"><label>Name</label><input id="dlg-name" value="${r.name || ''}"></div>
+    <div class="form-row"><label>Name</label><input id="dlg-name" value="${escapeHtml(r.name || '')}"></div>
     <div class="form-row"><label>Conditions JSON</label>
-      <textarea id="dlg-conditions" rows="4" style="width:100%;font-family:monospace">${JSON.stringify(r.conditions, null, 2)}</textarea>
+      <textarea id="dlg-conditions" rows="4" style="width:100%;font-family:monospace">${escapeHtml(JSON.stringify(r.conditions, null, 2))}</textarea>
     </div>
     <div class="form-row"><label>Actions JSON</label>
-      <textarea id="dlg-actions" rows="4" style="width:100%;font-family:monospace">${JSON.stringify(r.actions, null, 2)}</textarea>
+      <textarea id="dlg-actions" rows="4" style="width:100%;font-family:monospace">${escapeHtml(JSON.stringify(r.actions, null, 2))}</textarea>
     </div>
     <div class="actions">
       <button class="btn" onclick="closeDialog()">Cancel</button>
@@ -3914,6 +4206,8 @@ function renderCleanup() {
         still used by bridge rules are excluded. Review each candidate before deleting.
         ${total === 0 ? '<span style="color:var(--success);margin-left:8px">No orphans found.</span>' : `<span style="color:var(--warning);margin-left:8px">${total} orphan${total>1?'s':''} found.</span>`}
       </p>
+      <div style="margin-bottom:12px"><button class="btn sm danger" onclick="deleteHeEffectScenes()">Delete All HE Effect Scenes</button>
+        <span class="muted">Separate from orphan detection: deletes every scene classified as an HE Effect.</span></div>
 
       ${total > 0 ? `<button class="btn danger" onclick="deleteAllOrphans()" style="margin-bottom:12px">Delete All ${total} Orphans</button>` : ''}
 
