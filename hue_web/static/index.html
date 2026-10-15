@@ -1,0 +1,4019 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hue Config</title>
+<style>
+:root {
+  --bg: #0f1117; --surface: #1a1d27; --surface2: #2a2f3d; --border: #2d3142;
+  --text: #e0e0e8; --text-dim: #8b8fa3; --text-dimmer: #5c6075;
+  --accent: #3b82f6; --accent-hover: #2563eb; --accent-soft: rgba(59,130,246,0.12);
+  --danger: #dc2626; --success: #22c55e; --warn: #f59e0b;
+  --radius: 3px;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: var(--bg); color: var(--text); font: 13px/1.4 -apple-system, system-ui, sans-serif; }
+
+/* Layout */
+#app { display: flex; flex-direction: column; height: 100vh; }
+#header { background: var(--surface); border-bottom: 1px solid var(--border); flex-shrink: 0; }
+#header-bar { display: flex; align-items: center; gap: 10px; padding: 5px 12px; cursor: pointer; }
+#header-bar h1 { font-size: 15px; font-weight: 600; letter-spacing: -0.3px; }
+#header-bar .bridge-info { color: var(--text-dim); font-size: 11px; }
+#header-bar #last-refresh { font-size: 11px; color: var(--text-dim); margin-left: auto; }
+#header-bar .chevron { width: 12px; height: 12px; flex-shrink: 0; transition: transform 0.15s; }
+#header.expanded .chevron { transform: rotate(90deg); }
+#header-body { display: none; padding: 8px 12px; border-top: 1px solid var(--border); }
+#header.expanded #header-body { display: block; }
+#header-body .stat-bar { margin-bottom: 8px; }
+#header-body .header-actions { display: flex; gap: 6px; margin-bottom: 8px; }
+#header-body .section-row { margin-top: 4px; }
+#nav { display: flex; gap: 0; background: var(--bg); border-top: 1px solid var(--border); overflow-x: auto; }
+#notice { display: none; padding: 7px 12px; background: #421c23; color: #fca5a5; }
+#notice.visible { display: block; }
+#nav button { background: none; border: none; color: var(--text-dim); padding: 7px 12px; cursor: pointer; font-size: 12px; border-top: 2px solid transparent; white-space: nowrap; transition: color 0.15s, border-color 0.15s; }
+#nav button:hover { color: var(--text); }
+#nav button.active { color: var(--accent); border-top-color: var(--accent); }
+#content { flex: 1; overflow: auto; padding: 12px 20px; margin: 0 auto; width: 100%; }
+
+/* Components */
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; margin-bottom: 12px; }
+.card h2 { font-size: 14px; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
+.card h2 .count { color: var(--text-dim); font-size: 12px; font-weight: 400; }
+.card h2 .actions { margin-left: auto; display: flex; gap: 6px; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--border); }
+th { color: var(--text-dim); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; }
+tr:hover { background: var(--surface2); }
+input, select, textarea { background: var(--surface2); border: 1px solid var(--border); color: var(--text); border-radius: var(--radius); padding: 6px 10px; font-size: 13px; transition: border-color 0.15s; }
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
+input[type=range] { padding: 0; border: none; background: none; }
+.btn { background: var(--surface2); border: 1px solid var(--border); color: var(--text); border-radius: var(--radius); padding: 6px 12px; cursor: pointer; font-size: 13px; transition: background 0.15s, opacity 0.15s; }
+.btn:hover { background: var(--border); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.primary:hover { background: var(--accent-hover); }
+.btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+.btn.danger:hover { opacity: 0.85; }
+.btn.sm { padding: 4px 9px; font-size: 12px; }
+.badge { display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: 10px; font-weight: 600; }
+.badge.blue { background: rgba(59,130,246,0.2); color: #60a5fa; }
+.badge.green { background: rgba(34,197,94,0.2); color: #4ade80; }
+.badge.red { background: rgba(220,38,38,0.2); color: #f87171; }
+.badge.amber { background: rgba(245,158,11,0.2); color: #fbbf24; }
+.badge.gray { background: rgba(139,143,163,0.2); color: var(--text-dim); }
+.color-swatch { display: inline-block; width: 14px; height: 18px; border-radius: 3px; vertical-align: middle; border: 1px solid var(--border); }
+
+/* Stat bar */
+.stat-bar { display: flex; gap: 0; margin-bottom: 16px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.stat-bar .stat-item { flex: 1; padding: 10px 12px; border-right: 1px solid var(--border); cursor: pointer; transition: background 0.15s; }
+.stat-bar .stat-item:last-child { border-right: none; }
+.stat-bar .stat-item:hover { background: var(--surface2); }
+.stat-bar .stat-item .num { font-size: 20px; font-weight: 700; line-height: 1.2; }
+.stat-bar .stat-item .label { font-size: 9px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.5px; margin-top: 1px; }
+.stat-bar .stat-item.warn .num { color: var(--warn); }
+.stat-bar .stat-item.danger .num { color: var(--danger); }
+
+/* Dashboard sections */
+.section { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 10px; overflow: hidden; }
+.section-header { display: flex; align-items: center; gap: 8px; padding: 8px 14px; user-select: none; border-bottom: 1px solid var(--border); }
+.section-header .title { font-size: 13px; font-weight: 600; }
+.section-header .count { color: var(--text-dim); font-size: 12px; }
+.section-header .summary { color: var(--text-dim); font-size: 11px; margin-left: auto; max-width: 400px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.section-header .go-btn { opacity: 0; transition: opacity 0.15s; }
+.section-header:hover .go-btn { opacity: 1; }
+.section-body { display: block; padding: 12px 14px; }
+
+/* Flex row for side-by-side sections */
+.section-row { display: flex; gap: 10px; margin-bottom: 10px; }
+.section-row > .section { flex: 1; margin-bottom: 0; min-width: 0; }
+
+/* Light cards grid */
+.light-grid { display: flex; flex-wrap: wrap; gap: 6px; }
+.light-card { flex: 1 1 140px; max-width: 220px; background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); padding: 6px; display: flex; flex-direction: column; gap: 4px; cursor: default; }
+.light-card .color-bar { height: 16px; border-radius: 2px; flex-shrink: 0; }
+.light-card .row1 { display: flex; align-items: center; gap: 4px; }
+.light-card .name { font-size: 11px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+.light-card .row2 { display: flex; align-items: center; gap: 4px; }
+.light-card .info { font-size: 10px; color: var(--text-dim); flex-shrink: 0; }
+.light-card input[type=range] { flex: 1; min-width: 0; }
+.light-card .controls { display: flex; gap: 3px; flex-shrink: 0; align-items: center; }
+.light-card.drag-over { border-color: var(--accent); background: var(--accent-soft); }
+.room-pick.drag-over { border-color: var(--accent); background: var(--accent-soft); }
+
+/* Group sections in lights view */
+.group-section { margin-bottom: 12px; }
+.group-section-header { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
+.group-section-name { font-size: 12px; font-weight: 600; }
+
+/* Holonic nested containers */
+.holon { border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 10px; background: var(--bg); }
+.holon-header { display: flex; align-items: center; gap: 6px; padding: 6px 10px; user-select: none; border-bottom: 1px solid var(--border); }
+.holon-header .name { font-size: 12px; font-weight: 600; }
+.holon-header .actions { margin-left: auto; display: flex; gap: 4px; }
+.holon-body { padding: 8px; }
+.holon-body > .holon { margin: 0 0 8px 0; }
+.holon-body > .holon:last-child { margin-bottom: 0; }
+
+/* Collapsible holon */
+.collapsible-toggle { cursor: pointer; }
+.collapsible-toggle .chevron { width: 10px; height: 10px; transition: transform 0.2s; color: var(--text-dim); flex-shrink: 0; }
+.collapsible-toggle.open .chevron { transform: rotate(90deg); }
+.collapsible-body { display: none; }
+.collapsible-body.open { display: block; }
+
+/* Group cards */
+.group-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+.group-card { background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; }
+.group-card .name { font-size: 13px; font-weight: 500; margin-bottom: 3px; }
+.group-card .type { font-size: 10px; color: var(--text-dim); margin-bottom: 6px; }
+.group-card .lights { font-size: 10px; color: var(--text-dim); line-height: 1.4; }
+.group-card .controls { display: flex; gap: 4px; margin-top: 6px; }
+
+/* Scene grid */
+.scene-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
+
+/* Room selector */
+.room-selector { display: flex; gap: 6px; margin-bottom: 8px; }
+.room-pick { background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); padding: 6px 12px; cursor: pointer; display: flex; flex-direction: column; gap: 2px; transition: border-color 0.15s, background 0.15s; flex: 1; min-width: 0; }
+.room-pick:hover { border-color: var(--accent); }
+.room-pick.selected { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent); }
+.room-pick-name { font-size: 12px; font-weight: 600; }
+.room-pick-count { font-size: 10px; color: var(--text-dim); }
+.room-bri-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; padding: 6px 10px; background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); }
+.room-bri-bar label { font-size: 10px; color: var(--text-dim); white-space: nowrap; }
+.room-bri-bar input[type=range] { flex: 1; min-width: 0; }
+.room-bri-bar .bri-val { font-size: 11px; font-weight: 600; min-width: 36px; text-align: right; }
+.scene-card { background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px; cursor: pointer; transition: border-color 0.15s, background 0.15s; display: flex; flex-direction: column; gap: 4px; }
+.scene-card:hover { border-color: var(--accent); background: var(--border); }
+.scene-card.selected { border-color: var(--accent); background: var(--border); box-shadow: 0 0 0 1px var(--accent); }
+.draggable { cursor: grab; }
+.draggable:active { cursor: grabbing; }
+.draggable[draggable] { user-select: none; }
+.scene-card .colors { display: flex; height: 28px; border-radius: 2px; overflow: hidden; margin-bottom: 2px; border: 1px solid #4a5066; }
+.scene-card .colors .seg { flex: 1; }
+.scene-card .colors .off { background: #1a1a2e; }
+.scene-card .name { font-size: 11px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 0; }
+.scene-card .kind-label { font-size: 9px; color: var(--text-dim); margin-bottom: 2px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.3px; display: flex; align-items: center; gap: 0; }
+.kind-dot { height: 3px; flex: 1; border-radius: 0; flex-shrink: 0; min-width: 8px; }
+.kind-label > span:last-child { margin-left: 6px; }
+.kind-palette .kind-dot { background: #4ecdc4; }
+.kind-builtin .kind-dot { background: #6fa8dc; }
+.kind-he-effect .kind-dot { background: #e06666; }
+.kind-he-anim .kind-dot { background: #f6b26b; }
+.kind-custom .kind-dot { background: #93c47d; }
+.kind-sequence .kind-dot { background: #b4a7d6; }
+.scene-card .meta { font-size: 9px; color: var(--text-dim); display: flex; gap: 6px; align-items: center; margin-top: auto; }
+.scene-card .meta .power-glyph,
+.scene-card .meta .cycle-glyph { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; line-height: 1; user-select: none; }
+.scene-card .meta .power-glyph { font-size: 13px; cursor: pointer; color: var(--text-dimmer); transition: color 0.15s; transform: translateY(1px); }
+.scene-card .meta .power-glyph:hover { color: var(--text-dim); }
+.scene-card .meta .power-glyph.on { color: var(--success); }
+.scene-card .meta .cycle-glyph { margin-left: auto; font-size: 22px; color: var(--text-dimmer); transform: translateY(-1px); }
+.scene-card .separator { height: 1px; margin: 2px 0; }
+.scene-card .kind-palette .separator { background: #4ecdc4; }
+.scene-card .kind-builtin .separator { background: #6fa8dc; }
+.scene-card .kind-he-effect .separator { background: #e06666; }
+.scene-card .kind-he-anim .separator { background: #f6b26b; }
+.scene-card .kind-custom .separator { background: #93c47d; }
+.scene-card .kind-sequence .separator { background: #b4a7d6; }
+
+/* Remote mini */
+.remote-mini { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--border); }
+.remote-mini:last-child { border-bottom: none; }
+.remote-mini .name { font-weight: 500; min-width: 120px; font-size: 12px; }
+.remote-mini .btn-dots { display: flex; gap: 10px; }
+.remote-mini .btn-dots .btn-group { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.remote-mini .btn-dots .label { font-size: 9px; color: var(--text-dim); }
+.remote-mini .btn-dots .dots { display: flex; gap: 2px; }
+.remote-mini .btn-dots .dot { width: 6px; height: 6px; border-radius: 50%; }
+.remote-mini .battery { font-size: 10px; margin-left: auto; }
+
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.muted { color: var(--text-dim); }
+.mono { font-family: 'SF Mono', 'Fira Code', monospace; font-size: 11px; }
+.pill { display: inline-block; padding: 1px 5px; border-radius: 3px; font-size: 10px; background: var(--surface2); }
+#loading { text-align: center; padding: 30px; color: var(--text-dim); }
+.dialog-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.6); display: flex; align-items: center; justify-content: center; z-index: 100; }
+.dialog { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; max-width: 700px; width: 90%; max-height: 80vh; overflow: auto; }
+.dialog h2 { margin-bottom: 12px; font-size: 15px; }
+.dialog .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+.form-row { margin-bottom: 10px; }
+.form-row label { display: block; font-size: 11px; color: var(--text-dim); margin-bottom: 3px; }
+.form-row input, .form-row select { width: 100%; }
+
+/* Remote button config */
+.remote-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; margin-bottom: 10px; }
+.btn-cell { background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px; display: flex; flex-direction: column; gap: 4px; }
+.btn-cell .btn-header { display: flex; align-items: center; gap: 6px; }
+.btn-cell .btn-name { font-size: 11px; font-weight: 600; flex: 1; }
+.btn-cell .btn-cfg-badge { font-size: 9px; padding: 1px 5px; border-radius: 3px; background: var(--accent-soft); color: var(--accent); font-weight: 600; display: inline-flex; align-items: center; gap: 3px; }
+.btn-cell .btn-cfg-badge .cfg-clear { cursor: pointer; color: var(--danger); font-weight: bold; padding: 0 1px; }
+.btn-cell .btn-cfg-badge .cfg-clear:hover { color: #ef4444; }
+.btn-cell .btn-events { display: flex; flex-direction: column; gap: 2px; }
+.btn-cell .event-row { display: flex; align-items: center; gap: 4px; font-size: 10px; padding: 2px 4px; border-radius: 3px; }
+.btn-cell .event-row:hover { background: var(--border); }
+.btn-cell .event-row .dot { width: 5px; height: 5px; border-radius: 50%; flex-shrink: 0; }
+.btn-cell .event-row .pill { flex-shrink: 0; }
+.btn-cell .event-row .ev-label { min-width: 70px; font-weight: 500; }
+.btn-cell .event-row .ev-swatch { width: 24px; height: 12px; border-radius: 2px; flex-shrink: 0; border: 1px solid var(--border); }
+.btn-cell .event-row .ev-swatch.empty { background: var(--surface); opacity: 0.5; }
+.btn-cell .event-row .ev-swatch-row { display: flex; gap: 2px; flex-shrink: 0; }
+.btn-cell .event-row .ev-swatch-row .mini-scene-card { min-width: 28px; max-width: 60px; }
+.mini-scene-card { display: flex; flex-direction: column; gap: 1px; min-width: 50px; max-width: 140px; flex: 1; }
+.mini-scene-card .colors { display: flex; height: 10px; border-radius: 2px; overflow: hidden; border: 1px solid #4a5066; }
+.mini-scene-card .colors .seg { flex: 1; min-width: 0; }
+.mini-scene-card .colors .off { background: #1a1a2e; }
+.mini-scene-card .name { font-size: 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mini-scene-row { display: flex; gap: 4px; flex-wrap: wrap; padding: 2px 0; }
+.event-row .mini-scene-card { flex: 0 1 auto; max-width: 160px; }
+.btn-cell .event-toggle { font-size: 10px; color: var(--text-dim); cursor: pointer; user-select: none; padding: 2px 0; }
+.btn-cell .event-toggle:hover { color: var(--text); }
+.btn-cell .event-toggle::before { content: '\25B6 '; font-size: 8px; }
+.btn-cell .event-toggle.open::before { content: '\25BC '; font-size: 8px; }
+.btn-cell .event-detail { display: none; }
+.btn-cell .event-detail.open { display: block; }
+.dot.on { background: var(--success); } .dot.off { background: var(--text-dimmer); }
+.rule-list { font-size: 11px; }
+.rule-list .rule-item { padding: 5px 8px; border-bottom: 1px solid var(--border); }
+.rule-list .rule-item:hover { background: var(--surface2); }
+.collapsible { cursor: pointer; user-select: none; }
+.collapsible::before { content: '\25B6 '; font-size: 10px; }
+.collapsible.open::before { content: '\25BC '; }
+.collapsible-content { display: none; }
+.collapsible.open + .collapsible-content { display: block; }
+
+/* Button config summary */
+.btn-config-summary { margin-top: 6px; padding: 4px 6px; background: var(--bg); border: 1px solid var(--border); border-radius: 3px; font-size: 10px; }
+.btn-config-summary .cfg-label { color: var(--accent); font-weight: 600; }
+.btn-config-summary .cfg-detail { color: var(--text-dim); }
+.btn-cell .btn-actions { margin-top: 6px; display: flex; gap: 4px; }
+.btn-cell .configure-btn { font-size: 10px; padding: 2px 6px; }
+.btn-config-toggle { font-size: 10px; color: var(--text-dim); cursor: pointer; user-select: none; padding: 4px 0 2px; border-top: 1px solid var(--border); margin-top: 4px; }
+.btn-config-toggle:hover { color: var(--text); }
+.btn-config-toggle::before { content: '\25B6 '; font-size: 8px; }
+.btn-config-toggle.open::before { content: '\25BC '; font-size: 8px; }
+.btn-config-detail { display: none; padding-top: 4px; }
+.btn-config-detail.open { display: block; }
+
+/* Scene picker for cycle mode */
+.scene-picker { display: flex; flex-direction: column; gap: 4px; max-height: 200px; overflow-y: auto; padding: 4px; border: 1px solid var(--border); border-radius: 3px; }
+.scene-picker .pick-row { display: flex; align-items: center; gap: 6px; padding: 3px 4px; border-radius: 3px; cursor: pointer; }
+.scene-picker .pick-row:hover { background: var(--surface2); }
+.scene-picker .pick-row.selected { background: var(--accent-soft); border: 1px solid var(--accent); }
+.scene-picker .pick-row .pick-order { font-size: 10px; color: var(--accent); font-weight: 600; min-width: 16px; }
+.scene-picker .pick-row .pick-name { flex: 1; font-size: 11px; }
+.cycle-list { display: flex; flex-direction: column; gap: 3px; margin-top: 6px; }
+.cycle-list .cycle-item { display: flex; align-items: center; gap: 6px; padding: 4px 6px; background: var(--surface2); border: 1px solid var(--border); border-radius: 3px; font-size: 11px; }
+.cycle-list .cycle-item .cycle-num { color: var(--accent); font-weight: 600; font-size: 10px; }
+.cycle-list .cycle-item .cycle-name { flex: 1; }
+.cycle-list .cycle-item .cycle-remove { cursor: pointer; color: var(--danger); font-size: 14px; padding: 0 4px; }
+.cycle-list .cycle-item .cycle-up, .cycle-list .cycle-item .cycle-down { cursor: pointer; color: var(--text-dim); font-size: 12px; padding: 0 4px; }
+.cycle-list .cycle-item .cycle-up:hover, .cycle-list .cycle-item .cycle-down:hover { color: var(--text); }
+.cycle-list .cycle-item .cycle-remove:hover { color: var(--danger); }
+.cycle-add-row { display: flex; gap: 6px; margin-top: 6px; }
+.cycle-add-row select { flex: 1; }
+.mode-desc { font-size: 10px; color: var(--text-dim); margin: 4px 0 8px; padding: 4px 6px; background: var(--bg); border-radius: 3px; border: 1px solid var(--border); }
+
+/* Animation group cards */
+.anim-group { background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px; display: flex; flex-direction: column; gap: 4px; cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+.anim-group:hover { border-color: var(--accent); background: var(--border); }
+.anim-group .anim-colors { display: flex; height: 28px; border-radius: 2px; gap: 4px; padding: 0 2px; }
+.anim-group .anim-colors > div { display: flex; flex: 1; min-width: 0; height: 100%; border-radius: 2px; overflow: hidden; background: #363b4d; border: 1px solid #4a5066; }
+.anim-group .anim-colors .colors { display: flex; flex: 1; height: 100%; overflow: hidden; }
+.anim-group .anim-colors .seg { flex: 1; min-width: 0; }
+.anim-group .anim-name { font-size: 11px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.anim-group .anim-meta { font-size: 9px; color: var(--text-dim); display: flex; gap: 6px; align-items: center; }
+.anim-group .anim-sep { height: 1px; background: #f6b26b; margin: 2px 0; }
+.anim-group .anim-steps { font-size: 9px; color: var(--text-dim); display: flex; gap: 2px; flex-wrap: wrap; margin-top: 2px; }
+.anim-group .anim-steps .step-dot { width: 8px; height: 8px; border-radius: 2px; border: 1px solid var(--border); }
+.anim-group .anim-actions { display: flex; gap: 4px; margin-top: 4px; }
+.anim-group.playing { border-color: var(--success); box-shadow: 0 0 0 1px var(--success); }
+.anim-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+
+/* Split layout: scenes on left, remotes on right */
+.split-layout { display: flex; gap: 12px; align-items: flex-start; }
+.split-left { flex: 0 0 60%; min-width: 0; max-width: 60%; }
+.split-right { flex: 0 0 38%; min-width: 0; position: sticky; top: 0; }
+
+/* Remote accordion (right panel) */
+.remote-accordion { display: flex; flex-direction: column; gap: 4px; }
+.remote-accordion-item { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.remote-accordion-item.expanded { border-color: var(--accent); }
+.remote-accordion-item .holon-header { padding: 6px 10px; }
+.remote-accordion-item .chevron { width: 12px; height: 12px; flex-shrink: 0; }
+.remote-accordion-item .holon-body { padding: 6px 10px; }
+.remote-summary-list { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+.remote-summary { background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); padding: 6px 10px; cursor: pointer; display: flex; align-items: center; gap: 8px; transition: border-color 0.15s, background 0.15s; }
+.remote-summary:hover { border-color: var(--accent); }
+.remote-summary.selected { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent); }
+.remote-summary .rs-name { font-size: 12px; font-weight: 600; flex: 1; }
+.remote-summary .rs-info { font-size: 10px; color: var(--text-dim); }
+.remote-summary .rs-battery { font-size: 10px; }
+
+/* Drag-drop zone on buttons */
+.btn-drop-zone { border: 2px dashed transparent; border-radius: var(--radius); transition: border-color 0.15s, background 0.15s, box-shadow 0.15s; min-height: 40px; }
+.btn-drop-zone.drag-over { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 8px rgba(100,149,237,0.3); }
+.btn-drop-zone .drop-hint { font-size: 9px; color: var(--text-dim); text-align: center; padding: 4px; }
+.event-row.btn-drop-zone { border-width: 1px; min-height: 0; padding: 2px 4px; }
+.btn-cell.btn-drop-zone { border-style: dashed; border-color: var(--border); }
+.btn-cell.btn-drop-zone.drag-over { border-color: var(--accent); box-shadow: 0 0 12px rgba(100,149,237,0.4); }
+.btn-drop-hint { font-size: 9px; color: var(--text-dimmer); font-style: italic; margin-left: auto; }
+
+/* Progress bar */
+.progress { height: 3px; background: var(--surface2); border-radius: 1px; overflow: hidden; margin-top: 3px; }
+.progress .fill { height: 100%; border-radius: 1px; transition: width 0.3s; }
+.progress .fill.warn { background: var(--warn); }
+.progress .fill.danger { background: var(--danger); }
+.progress .fill.ok { background: var(--success); }
+
+/* Toggle switch */
+.toggle { position: relative; display: inline-block; width: 32px; height: 18px; cursor: pointer; flex-shrink: 0; }
+.toggle input { opacity: 0; width: 0; height: 0; position: absolute; }
+.toggle .track { position: absolute; inset: 0; background: var(--surface2); border: 1px solid var(--border); border-radius: 10px; transition: background 0.2s, border-color 0.2s; }
+.toggle .thumb { position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; background: var(--text-dim); border-radius: 50%; transition: transform 0.2s, background 0.2s; }
+.toggle input:checked + .track { background: var(--success); border-color: var(--success); }
+.toggle input:checked + .track .thumb { transform: translateX(14px); background: #fff; }
+
+/* Light power glyph */
+.light-power { font-size: 14px; line-height: 1; cursor: pointer; color: var(--text-dimmer); transition: color 0.15s; user-select: none; flex-shrink: 0; }
+.light-power:hover { color: var(--text-dim); }
+.light-power.on { color: var(--success); }
+
+/* Range slider with colored thumb */
+input[type=range] { --thumb-color: var(--accent); height: 14px; -webkit-appearance: none; appearance: none; background: var(--surface); border: 1px solid var(--border); border-radius: 7px; cursor: pointer; }
+input[type=range]::-webkit-slider-runnable-track { height: 12px; border-radius: 6px; background: transparent; }
+input[type=range]::-moz-range-track { height: 12px; border-radius: 6px; background: transparent; }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%; background: var(--thumb-color); border: 1px solid var(--border); cursor: pointer; margin-top: 0; }
+input[type=range]::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: var(--thumb-color); border: 1px solid var(--border); cursor: pointer; }
+input[type=range]:disabled { opacity: 0.4; }
+input[type=range]:disabled::-webkit-slider-thumb { opacity: 0.4; }
+input[type=range]:disabled::-moz-range-thumb { opacity: 0.4; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="header">
+    <div id="header-bar" onclick="toggleHeader()">
+      <svg class="chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 2 L8 6 L4 10"/></svg>
+      <h1>Hue Config</h1>
+      <span class="bridge-info" id="bridge-info"></span>
+      <span id="last-refresh"></span>
+      <span id="header-tab-label" class="muted" style="font-size:11px"></span>
+      <button class="btn sm" onclick="event.stopPropagation(); loadState()">Refresh</button>
+    </div>
+    <div id="nav"></div>
+    <div id="notice" role="alert"></div>
+    <div id="header-body"></div>
+  </div>
+  <div id="content"><div id="loading">Loading bridge state...</div></div>
+</div>
+
+<script>
+// =============================================================================
+// Hue Config — single-file frontend for managing a Philips Hue Bridge.
+//
+// Context: The bridge (BSB002 v2 round, IP 192.168.1.251) had its rule table
+// fill to ~186/200 after several apps created many scenes, rules, and animated
+// effects, causing Hue Essentials to fail. This web app replaces ad-hoc bridge
+// management with a browser UI that can audit and edit every bridge resource.
+//
+// Architecture:
+//   - Backend: hue_web/server.py (FastAPI) proxies /api/v1/* and /api/v2/* to
+//     the bridge, and exposes /api/state for a full snapshot load.
+//   - Frontend: this file. Vanilla JS, no framework. Inline CSS + JS.
+//   - State model: full bridge snapshot fetched once into `state`, cached in
+//     localStorage (30s TTL) for fast re-renders. User actions update `state`
+//     optimistically and re-render without a full reload.
+//
+// Bridge resource categories managed here:
+//   lights, groups (rooms/zones), scenes, rules, sensors, resourcelinks,
+//   whitelist, entertainment_configurations.
+//
+// Scene classification (see classifyScene below):
+//   palette  — client-side generated color palettes (not on the bridge)
+//   builtin  — standard Hue scenes (Relax, Read, Concentrate, etc.)
+//   he-effect — Hue Essentials effect scenes (appdata.data starts with "HE_")
+//   he-anim  — Hue Essentials animation scenes referenced by resourcelinks
+//   custom   — user-created scenes that don't match the above
+//
+// Key design decisions:
+//   - Rooms are root-level elements (no wrapper grouping).
+//   - Scenes are shown in a single global grid, not per-room.
+//   - A room selector (radio-button style) determines which room scenes apply to.
+//   - Palette scenes distribute colors cyclically across the selected room's lights.
+//   - Drag-and-drop reordering is persisted globally in localStorage.
+// =============================================================================
+
+let state = {};             // full bridge snapshot (lights, groups, scenes, ...)
+let currentTab = 'overview'; // active tab id
+const CACHE_KEY = 'hue_config_state';
+const CACHE_TTL = 30000; // 30s — cached snapshot freshness window
+
+// ─────────────────────────────────────────────────────────────
+// API helpers — thin wrappers over fetch() for the backend proxies.
+// v1* functions target the bridge CLIP v1 API via /api/v1/*.
+// v2* functions target the bridge CLIP v2 API via /api/v2/* (HTTPS, hue-application-key).
+// ─────────────────────────────────────────────────────────────
+async function api(path, opts = {}) {
+  const r = await fetch(path, opts);
+  const result = await r.json();
+  if (!r.ok) throw new Error(result.detail || `${r.status}: ${JSON.stringify(result)}`);
+  const errors = Array.isArray(result) ? result.filter(item => item.error).map(item => item.error) : result.errors || (result.error ? [result.error] : []);
+  if (errors.length) throw new Error(errors.map(error => error.description || JSON.stringify(error)).join('; '));
+  return result;
+}
+async function v1Get(path) { return api(`/api/v1/${path}`); }
+async function v1Put(path, body) { return api(`/api/v1/${path}`, { method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) }); }
+async function v1Post(path, body) { return (await api(`/api/v1/${path}`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) }))[0]; }
+async function v1Delete(path) { return api(`/api/v1/${path}`, { method: 'DELETE' }); }
+async function v2Get(path) { return api(`/api/v2/${path}`); }
+async function v2Post(path, body) { return api(`/api/v2/${path}`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) }); }
+async function v2Delete(path) { return api(`/api/v2/${path}`, { method: 'DELETE' }); }
+
+// ─────────────────────────────────────────────────────────────
+// State loading with localStorage cache.
+// On load: render from cache immediately (if fresh), then fetch /api/state
+// for the authoritative snapshot. rebuildRlSceneRefs() must run after every
+// state assignment so scene classification sees current resourcelink data.
+// ─────────────────────────────────────────────────────────────
+function loadCache() {
+  try {
+    const raw = localStorage.getItem(CACHE_KEY);
+    if (!raw) return null;
+    const cached = JSON.parse(raw);
+    return cached.state; // always return cached state regardless of age
+  } catch { return null; }
+}
+
+function saveCache(s) {
+  try { localStorage.setItem(CACHE_KEY, JSON.stringify({ ts: Date.now(), state: s })); } catch {}
+}
+
+// ─────────────────────────────────────────────────────────────
+// Custom ordering (persisted in localStorage).
+// Users can drag-and-drop lights and scenes within each room.
+// Order is stored per-group under ORDER_KEY as { lights: {gid: [...]}, scenes: {gid: [...]} }.
+// ─────────────────────────────────────────────────────────────
+const ORDER_KEY = 'hue_order_v1';
+let _selectedRoom = null; // currently selected room gid for scene/palette application
+let _expandedRemotes = null; // Set of expanded remote sensor ids; null = not yet initialized
+const EXPANDED_REMOTES_KEY = 'hue_expanded_remotes';
+function saveExpandedRemotes() {
+  try { localStorage.setItem(EXPANDED_REMOTES_KEY, JSON.stringify([...(_expandedRemotes || [])])); } catch {}
+}
+function loadExpandedRemotes() {
+  try {
+    const raw = localStorage.getItem(EXPANDED_REMOTES_KEY);
+    if (raw != null) return new Set(JSON.parse(raw));
+    const old = localStorage.getItem('hue_selected_remote'); // migrate single-select storage
+    return old != null ? new Set([old]) : null;
+  } catch { return null; }
+}
+function loadOrder() {
+  try { return JSON.parse(localStorage.getItem(ORDER_KEY) || '{}'); } catch { return {}; }
+}
+function saveOrder(order) {
+  try { localStorage.setItem(ORDER_KEY, JSON.stringify(order)); } catch {}
+}
+function getOrderedLights(gid, g) {
+  const order = loadOrder();
+  const saved = order.lights?.[gid];
+  const lights = g.lights || [];
+  if (!saved) return lights;
+  const known = new Set(lights);
+  const ordered = saved.filter(lid => known.has(lid));
+  for (const lid of lights) if (!ordered.includes(lid)) ordered.push(lid);
+  return ordered;
+}
+function saveLightOrder(gid, lightIds) {
+  const order = loadOrder();
+  if (!order.lights) order.lights = {};
+  order.lights[gid] = lightIds;
+  saveOrder(order);
+}
+function saveSceneOrder(sceneIds) {
+  const order = loadOrder();
+  order.scenes_global = sceneIds;
+  saveOrder(order);
+}
+
+let _stateRequest = 0;
+function showError(error) {
+  const notice = document.getElementById('notice');
+  notice.textContent = `Bridge error: ${error.message || error}`;
+  notice.classList.add('visible');
+}
+
+async function loadState() {
+  const request = ++_stateRequest;
+  const cached = !Object.keys(state).length && loadCache();
+  if (cached) {
+    state = cached;
+    const er = loadExpandedRemotes();
+    if (er != null) _expandedRemotes = er;
+    rebuildRlSceneRefs();
+    rebuildRlAnimGroups();
+    updateHeader();
+    document.getElementById('last-refresh').textContent = 'Cached snapshot';
+    renderTab();
+  } else if (!Object.keys(state).length) {
+    document.getElementById('content').innerHTML = '<div id="loading">Loading bridge state...</div>';
+  }
+  try {
+    const fresh = await api('/api/state');
+    if (request !== _stateRequest) return;
+    state = fresh;
+    saveCache(state);
+    const er = loadExpandedRemotes();
+    if (er != null) _expandedRemotes = er;
+    rebuildRlSceneRefs();
+    rebuildRlAnimGroups();
+    updateHeader();
+    document.getElementById('notice').classList.remove('visible');
+    renderTab();
+  } catch (e) {
+    if (request !== _stateRequest) return;
+    showError(e);
+    if (!Object.keys(state).length) document.getElementById('content').textContent = 'Unable to load bridge state. Use Refresh to retry.';
+    else document.getElementById('last-refresh').textContent = 'Refresh failed - showing previous snapshot';
+  }
+}
+window.addEventListener('unhandledrejection', e => { showError(e.reason); e.preventDefault(); });
+
+function updateHeader() {
+  const cfg = state.config || {};
+  document.getElementById('bridge-info').textContent =
+    `${cfg.name || 'Hue'} | ${cfg.modelid || '?'} | API ${cfg.apiversion || '?'} | FW ${cfg.swversion || '?'}`;
+  document.getElementById('last-refresh').textContent = new Date().toLocaleTimeString();
+  updateTabLabel();
+
+  const ruleCount = Object.keys(state.rules || {}).length;
+  const ruleLimit = 200;
+  const rulePct = Math.round(ruleCount / ruleLimit * 100);
+  const ruleClass = rulePct > 90 ? 'danger' : rulePct > 75 ? 'warn' : '';
+  const counts = {
+    lights: Object.keys(state.lights||{}).length,
+    groups: Object.values(state.groups||{}).filter(g => g.type !== 'Entertainment').length,
+    scenes: Object.keys(state.scenes||{}).length,
+    rules: ruleCount,
+    sensors: Object.keys(state.sensors||{}).length,
+    resourcelinks: Object.keys(state.resourcelinks||{}).length,
+    schedules: Object.keys(state.schedules||{}).length,
+    whitelist: Object.keys(state.whitelist||{}).length,
+    entertainment: (state.entertainment_configurations||[]).length,
+  };
+  const remotes = Object.entries(state.sensors||{}).filter(([_,s]) => s.type==='ZLLSwitch'||s.type==='ZGPSwitch');
+  const lightsOn = Object.values(state.lights||{}).filter(l => l.state?.on).length;
+
+  const navTabs = [
+    ['overview', 'Overview'], ['remotes', 'Remotes'],
+    ['rules', 'Rules'], ['sensors', 'Sensors'], ['resourcelinks', 'Resourcelinks'],
+    ['whitelist', 'Whitelist'], ['entertainment', 'Entertainment'],
+    ['cleanup', 'Cleanup'],
+  ];
+  const navHtml = navTabs.map(([tab, label]) =>
+    `<button class="${currentTab===tab?'active':''}" data-tab="${tab}" onclick="switchTab('${tab}')">${label}</button>`
+  ).join('');
+
+  document.getElementById('nav').innerHTML = navHtml;
+  document.getElementById('header-body').innerHTML = `
+    <div class="header-actions">
+      <button class="btn sm" onclick="exportState()">Export</button>
+      <button class="btn sm" onclick="allOff()">All Off</button>
+      <button class="btn sm" onclick="allOn()">All On</button>
+    </div>
+    <div class="stat-bar" style="margin-bottom:0">
+      <div class="stat-item" onclick="switchTab('overview')"><div class="num">${counts.lights}</div><div class="label">${lightsOn} on</div></div>
+      <div class="stat-item" onclick="switchTab('overview')"><div class="num">${counts.groups}</div><div class="label">Rooms</div></div>
+      <div class="stat-item" onclick="switchTab('overview')"><div class="num">${counts.scenes}</div><div class="label">Scenes</div></div>
+      <div class="stat-item ${ruleClass}" onclick="switchTab('rules')"><div class="num">${counts.rules}/${ruleLimit}</div><div class="label">Rules</div></div>
+      <div class="stat-item" onclick="switchTab('remotes')"><div class="num">${remotes.length}</div><div class="label">Remotes</div></div>
+      <div class="stat-item" onclick="switchTab('sensors')"><div class="num">${counts.sensors}</div><div class="label">Sensors</div></div>
+      <div class="stat-item" onclick="switchTab('entertainment')"><div class="num">${counts.entertainment}</div><div class="label">Ent. Areas</div></div>
+    </div>
+    <div class="section-row" style="margin-top:8px">
+      ${dashSection('rules', 'Rules', counts.rules, `${rulePct}% (${ruleCount}/${ruleLimit})`, renderRulesPreview(ruleCount, rulePct, ruleClass))}
+      ${dashSection('sensors', 'Sensors', counts.sensors, '', renderSensorsPreview())}
+      ${dashSection('whitelist', 'Whitelist', counts.whitelist, '', renderWhitelistPreview())}
+      ${dashSection('entertainment', 'Entertainment', counts.entertainment, '', renderEntertainmentPreview())}
+    </div>`;
+}
+
+function updateTabLabel() {
+  const labels = { overview:'Overview', remotes:'Remotes', rules:'Rules', sensors:'Sensors', resourcelinks:'Resourcelinks', whitelist:'Whitelist', entertainment:'Entertainment', cleanup:'Cleanup' };
+  const el = document.getElementById('header-tab-label');
+  if (el) el.textContent = labels[currentTab] || '';
+}
+
+function toggleHeader() {
+  document.getElementById('header').classList.toggle('expanded');
+}
+
+function switchTab(tab) {
+  currentTab = tab;
+  document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  updateTabLabel();
+  renderTab();
+}
+
+function renderTab() {
+  const c = document.getElementById('content');
+  const renderers = {
+    overview: renderOverview, remotes: renderRemotes,
+    rules: renderRules,
+    sensors: renderSensors, resourcelinks: renderResourcelinks,
+    whitelist: renderWhitelist, entertainment: renderEntertainment,
+    cleanup: renderCleanup,
+  };
+  c.innerHTML = (renderers[currentTab] || renderOverview)();
+  initDragDrop();
+  if (currentTab === 'remotes') initRemotes();
+}
+
+// ─────────────────────────────────────────────────────────────
+// Drag-and-drop reordering.
+// Handles both light cards (within a room's light grid) and scene cards
+// (within a room's scene grid, including palette + bridge scenes together).
+// On drop, the new order is saved via saveLightOrder/saveSceneOrder and re-rendered.
+// ─────────────────────────────────────────────────────────────
+let _dragData = null;
+
+function initDragDrop() {
+  // Light cards
+  document.querySelectorAll('[data-light-grid]').forEach(grid => {
+    const gid = grid.dataset.lightGrid;
+    grid.querySelectorAll('.light-card.draggable').forEach(card => {
+      card.addEventListener('dragstart', e => {
+        _dragData = { type: 'light', id: card.dataset.lightId, gid };
+        card.style.opacity = '0.4';
+        e.dataTransfer.effectAllowed = 'move';
+      });
+      card.addEventListener('dragend', () => { card.style.opacity = ''; });
+    });
+    grid.addEventListener('dragover', e => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; });
+    grid.addEventListener('drop', e => {
+      e.preventDefault();
+      if (!_dragData || _dragData.type !== 'light' || _dragData.gid !== gid) return;
+      const target = e.target.closest('.light-card');
+      const ids = Array.from(grid.querySelectorAll('.light-card')).map(c => c.dataset.lightId);
+      const fromIdx = ids.indexOf(_dragData.id);
+      let toIdx = target ? ids.indexOf(target.dataset.lightId) : ids.length - 1;
+      if (fromIdx === -1 || fromIdx === toIdx) return;
+      ids.splice(toIdx, 0, ids.splice(fromIdx, 1)[0]);
+      saveLightOrder(gid, ids);
+      renderTab();
+      _dragData = null;
+    });
+  });
+  // Scene cards
+  document.querySelectorAll('[data-scene-grid]').forEach(grid => {
+    grid.querySelectorAll('.scene-card.draggable').forEach(card => {
+      card.addEventListener('dragstart', e => {
+        _dragData = { type: 'scene', id: card.dataset.sceneId };
+        card.style.opacity = '0.4';
+        e.dataTransfer.effectAllowed = 'move';
+      });
+      card.addEventListener('dragend', () => { card.style.opacity = ''; });
+    });
+    grid.addEventListener('dragover', e => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; });
+    grid.addEventListener('drop', e => {
+      e.preventDefault();
+      if (!_dragData || _dragData.type !== 'scene') return;
+      const target = e.target.closest('.scene-card');
+      const ids = Array.from(grid.querySelectorAll('.scene-card[data-scene-id]')).map(c => c.dataset.sceneId);
+      const fromIdx = ids.indexOf(_dragData.id);
+      let toIdx = target ? ids.indexOf(target.dataset.sceneId) : ids.length - 1;
+      if (fromIdx === -1 || fromIdx === toIdx) return;
+      ids.splice(toIdx, 0, ids.splice(fromIdx, 1)[0]);
+      saveSceneOrder(ids);
+      renderTab();
+      _dragData = null;
+    });
+  });
+
+  // Button drop zones (remote buttons and cycle step rows)
+  document.querySelectorAll('.btn-drop-zone').forEach(zone => {
+    zone.addEventListener('dragover', e => {
+      if (_dragData?.type === 'scene') {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+        zone.classList.add('drag-over');
+      }
+    });
+    zone.addEventListener('dragleave', () => { zone.classList.remove('drag-over'); });
+    zone.addEventListener('drop', e => {
+      e.preventDefault();
+      e.stopPropagation();
+      zone.classList.remove('drag-over');
+      if (!_dragData || _dragData.type !== 'scene') return;
+      const remoteId = zone.dataset.remoteId;
+      const btnNum = parseInt(zone.dataset.btnNum);
+      const sceneId = _dragData.id;
+      const cycleIdx = zone.dataset.cycleIdx;
+      const eventCode = zone.dataset.eventCode ? parseInt(zone.dataset.eventCode) : null;
+      _dragData = null;
+      if (cycleIdx != null) {
+        dropSceneOnCycleStep(remoteId, btnNum, sceneId, parseInt(cycleIdx), eventCode);
+      } else {
+        dropSceneOnButton(remoteId, btnNum, sceneId, eventCode);
+      }
+    });
+  });
+
+  // Light card drop zones — drag a scene/palette onto a light to apply it
+  document.querySelectorAll('.light-card[data-light-id]').forEach(card => {
+    card.addEventListener('dragover', e => {
+      if (_dragData?.type === 'scene') {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+        card.classList.add('drag-over');
+      }
+    });
+    card.addEventListener('dragleave', () => { card.classList.remove('drag-over'); });
+    card.addEventListener('drop', e => {
+      e.preventDefault();
+      e.stopPropagation();
+      card.classList.remove('drag-over');
+      if (!_dragData || _dragData.type !== 'scene') return;
+      const lightId = card.dataset.lightId;
+      const sceneId = _dragData.id;
+      _dragData = null;
+      dropSceneOnLight(lightId, sceneId);
+    });
+  });
+
+  // Room-pick drop zones — drag a scene onto a room button to recall it there
+  document.querySelectorAll('.room-pick[data-room-id]').forEach(pick => {
+    pick.addEventListener('dragover', e => {
+      if (_dragData?.type === 'scene') {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+        pick.classList.add('drag-over');
+      }
+    });
+    pick.addEventListener('dragleave', () => { pick.classList.remove('drag-over'); });
+    pick.addEventListener('drop', e => {
+      e.preventDefault();
+      e.stopPropagation();
+      pick.classList.remove('drag-over');
+      if (!_dragData || _dragData.type !== 'scene') return;
+      const gid = pick.dataset.roomId;
+      const sceneId = _dragData.id;
+      _dragData = null;
+      dropSceneOnRoom(gid, sceneId);
+    });
+  });
+}
+
+// ─────────────────────────────────────────────────────────────
+// Overview / Dashboard.
+// The main landing page. Shows rooms with their lights and scenes alongside
+// remotes. The expandable header shows Rules/Sensors/Whitelist/Entertainment
+// previews and bridge status.
+// ─────────────────────────────────────────────────────────────
+function toggleCollapsibleHolon(header) {
+  const body = header.nextElementSibling;
+  header.classList.toggle('open');
+  body.classList.toggle('open');
+}
+
+function renderOverview() {
+  return `
+    <div style="margin-bottom:8px;display:flex;gap:6px"><button class="btn sm" onclick="createGroup()">+ Create Group</button><button class="btn sm danger" onclick="deleteHeEffectScenes()">Clean Up HE Effect Scenes</button></div>
+    <div class="split-layout">
+      <div class="split-left">
+        ${renderLeftPanel()}
+      </div>
+      <div class="split-right">
+        ${renderRemoteAccordion()}
+      </div>
+    </div>
+  `;
+}
+
+function dashSection(tab, title, count, summary, body) {
+  return `<div class="section" id="dash-${tab}">
+    <div class="section-header">
+      <span class="title">${title}</span>
+      <span class="count">${count}</span>
+      <span class="summary">${summary || ''}</span>
+      <button class="btn sm go-btn" onclick="switchTab('${tab}')">Open</button>
+    </div>
+    <div class="section-body">${body}</div>
+  </div>`;
+}
+
+// ─────────────────────────────────────────────────────────────
+// Dashboard preview renderers.
+// Light cards, scene color bars, and compact previews for each resource type
+// shown in the overview. renderLightCard is also used by the selected room.
+// ─────────────────────────────────────────────────────────────
+function renderLightCard(id, l) {
+  const on = l.state?.on;
+  const bri = on ? Math.round((l.state.bri||0)/254*100) : 0;
+  const color = lightColor(l);
+  return `<div class="light-card draggable" draggable="true" data-light-id="${id}">
+    <div class="color-bar" style="background:${color}"></div>
+    <div class="row1">
+      <span class="name" title="${l.name}">${l.name}</span>
+      <span class="light-power${on?' on':''}" onclick="event.stopPropagation();toggleLight(${id})" title="${on?'Turn off':'Turn on'}">&#x23FB;</span>
+      <button class="btn sm" onclick="editLight(${id})" title="Configure" style="padding:2px" onclick="event.stopPropagation()">
+        <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/><path d="M8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.4 1.4M11.6 11.6L13 13M3 13l1.4-1.4M11.6 4.4L13 3"/><circle cx="8" cy="8" r="2.5"/></svg>
+      </button>
+    </div>
+    <div class="row2">
+      <span class="info">${bri}%</span>
+      <input type="range" min="0" max="254" value="${l.state?.bri||0}"
+        oninput="onBriInput(${id}, this.value)"
+        onchange="onBriCommit(${id}, this.value)"
+        ${on ? '' : 'disabled'}
+        style="--thumb-color:${color}">
+    </div>
+  </div>`;
+}
+
+// Generated color palette scenes (client-side, work in any room).
+// These are not stored on the bridge — they are applied by sending XY color
+// values directly to each light in the target room, cycling through the palette.
+// IDs are prefixed with "_pal_" to distinguish them from bridge scene IDs.
+const PALETTE_SCENES = [
+  { id: '_pal_sunset', name: 'Sunset', colors: [[0.65,0.32],[0.58,0.30],[0.52,0.38],[0.48,0.42],[0.55,0.35]] },
+  { id: '_pal_redpurple', name: 'Red Purple', colors: [[0.68,0.28],[0.60,0.28],[0.50,0.25],[0.40,0.20],[0.65,0.30]] },
+  { id: '_pal_ocean', name: 'Ocean', colors: [[0.15,0.20],[0.18,0.30],[0.20,0.40],[0.25,0.45],[0.16,0.25]] },
+  { id: '_pal_forest', name: 'Forest', colors: [[0.20,0.45],[0.25,0.50],[0.30,0.55],[0.35,0.50],[0.22,0.40]] },
+  { id: '_pal_fire', name: 'Fire', colors: [[0.70,0.30],[0.65,0.35],[0.58,0.40],[0.55,0.42],[0.68,0.32]] },
+  { id: '_pal_lavender', name: 'Lavender', colors: [[0.30,0.20],[0.32,0.25],[0.35,0.30],[0.28,0.18],[0.33,0.28]] },
+  { id: '_pal_gold', name: 'Gold', colors: [[0.50,0.45],[0.48,0.42],[0.52,0.48],[0.46,0.40],[0.50,0.44]] },
+  { id: '_pal_rose', name: 'Rose', colors: [[0.50,0.35],[0.48,0.32],[0.52,0.38],[0.46,0.30],[0.50,0.36]] },
+  { id: '_pal_cyan', name: 'Cyan', colors: [[0.15,0.30],[0.18,0.35],[0.20,0.40],[0.16,0.28],[0.17,0.33]] },
+  { id: '_pal_warmwhite', name: 'Warm White', colors: [[0.45,0.40],[0.44,0.40],[0.46,0.41],[0.45,0.39],[0.44,0.41]] },
+  { id: '_pal_coolwhite', name: 'Cool White', colors: [[0.32,0.33],[0.31,0.32],[0.33,0.34],[0.32,0.32],[0.31,0.33]] },
+  { id: '_pal_rainbow', name: 'Rainbow', colors: [[0.68,0.30],[0.50,0.45],[0.20,0.45],[0.15,0.30],[0.30,0.20]] },
+];
+
+// Standard Hue built-in scene names. Used by classifyScene to identify
+// scenes that ship with the bridge and are not user-created or app-created.
+const BUILTIN_SCENES = new Set(['Relax','Read','Concentrate','Energize','Bright','Dimmed','Nightlight']);
+
+// classifyScene: determines the category of a scene for visual differentiation.
+// Returns one of: 'palette', 'builtin', 'he-effect', 'he-anim', 'custom'.
+// Classification rules (checked in order):
+//   1. ID starts with "_pal_" → palette (client-side generated)
+//   2. appdata.data starts with "HE_" AND scene is in a resourcelink → he-anim
+//   3. appdata.data starts with "HE_" (not in resourcelink) → he-effect
+//   4. Name is in BUILTIN_SCENES → builtin
+//   5. Scene is in a resourcelink (but no HE_ prefix) → he-anim
+//   6. Otherwise → custom
+// Note: appdata.app is unreliable ("no_app" for HE scenes) — use appdata.data.
+function classifyScene(id, s) {
+  if (id.startsWith('_pal_')) return 'palette';
+  if (id.startsWith('_seq_')) return 'sequence';
+  const data = s?.appdata?.data || '';
+  if (data.startsWith('HE_')) {
+    // Check if it's part of a resourcelink animation
+    const rlSceneRefs = _rlSceneRefs || new Set();
+    if (rlSceneRefs.has(id)) return 'he-anim';
+    return 'he-effect';
+  }
+  if (BUILTIN_SCENES.has(s?.name)) return 'builtin';
+  // Check resourcelink scenes
+  const rlSceneRefs = _rlSceneRefs || new Set();
+  if (rlSceneRefs.has(id)) return 'he-anim';
+  return 'custom';
+}
+
+// KIND_LABELS: display text shown in each scene card's meta row.
+const KIND_LABELS = {
+  'palette': 'Local Scene',
+  'builtin': 'Hue',
+  'he-effect': 'HE Effect',
+  'he-anim': 'Animation',
+  'custom': 'Bridge Scene',
+  'sequence': 'Sequence',
+};
+
+// ─────────────────────────────────────────────────────────────
+// Sequence cards: reusable named chains of scenes/palettes stored in
+// localStorage. A sequence can be dragged onto a remote button to assign
+// the entire cycle at once, simplifying multi-press configuration.
+// IDs are prefixed with "_seq_" to distinguish from other scene types.
+// ─────────────────────────────────────────────────────────────
+const SEQ_KEY = 'hue_sequences';
+
+function getSequences() {
+  try { return JSON.parse(localStorage.getItem(SEQ_KEY)) || []; }
+  catch { return []; }
+}
+
+function saveSequences(seqs) {
+  localStorage.setItem(SEQ_KEY, JSON.stringify(seqs));
+}
+
+function getSequence(id) {
+  return getSequences().find(s => s.id === id);
+}
+
+function saveSequence(seq) {
+  const seqs = getSequences();
+  const idx = seqs.findIndex(s => s.id === seq.id);
+  if (idx >= 0) seqs[idx] = seq;
+  else seqs.push(seq);
+  saveSequences(seqs);
+}
+
+function deleteSequence(id) {
+  const seqs = getSequences().filter(s => s.id !== id);
+  saveSequences(seqs);
+}
+
+function createSequence(name, sceneIds) {
+  const id = `_seq_${Date.now()}`;
+  const seq = { id, name, sceneIds };
+  saveSequence(seq);
+  return seq;
+}
+
+// _rlSceneRefs: set of scene IDs referenced by resourcelinks.
+// Rebuilt from state.resourcelinks after every state load (see loadState).
+// Used by classifyScene to distinguish he-anim from he-effect scenes.
+let _rlSceneRefs = new Set();
+function rebuildRlSceneRefs() {
+  _rlSceneRefs = new Set();
+  for (const rl of Object.values(state.resourcelinks || {})) {
+    for (const link of (rl.links || [])) {
+      if (link.includes('/scenes/')) _rlSceneRefs.add(link.split('/scenes/')[1]);
+    }
+  }
+}
+
+// _rlAnimGroups: maps resourcelink ID -> { id, name, sceneIds, classid }.
+// Rebuilt alongside _rlSceneRefs after every state load.
+// Used to render animation group cards and play animations.
+let _rlAnimGroups = [];
+function rebuildRlAnimGroups() {
+  _rlAnimGroups = [];
+  const rls = state.resourcelinks || {};
+  for (const [rlId, rl] of Object.entries(rls)) {
+    const sceneIds = (rl.links || [])
+      .filter(l => l.includes('/scenes/'))
+      .map(l => l.split('/scenes/')[1]);
+    if (sceneIds.length > 0) {
+      _rlAnimGroups.push({
+        id: rlId,
+        name: rl.name || `Animation ${rlId}`,
+        sceneIds,
+        classid: rl.classid,
+      });
+    }
+  }
+}
+
+// sceneToAnimGroup: finds the animation group a scene belongs to (if any).
+function sceneToAnimGroup(sceneId) {
+  return _rlAnimGroups.find(g => g.sceneIds.includes(sceneId));
+}
+
+// animGroupColors: builds a combined color preview from all scenes in a group.
+// Each scene step shows its full lightstate colors as a horizontal band.
+function animGroupColors(group) {
+  const scenes = state.scenes || {};
+  const bands = group.sceneIds.map(sid => {
+    const s = scenes[sid];
+    if (!s || !s.lightstates || !Object.keys(s.lightstates).length) {
+      return `<div style="flex:1;min-width:0;height:100%;background:#1a1a2e"></div>`;
+    }
+    const entries = Object.entries(s.lightstates).slice(0, 12);
+    if (!entries.length) return `<div style="flex:1;min-width:0;height:100%;background:#1a1a2e"></div>`;
+    const segs = entries.map(([lid, st]) => {
+      if (st.on === false) return `<div style="flex:1;min-width:0;background:#1a1a2e"></div>`;
+      const bri = st.bri || 254;
+      let color = '#fff';
+      if (st.ct) {
+        const rgb = ctToRgb(st.ct);
+        const f = bri / 254;
+        color = `rgb(${Math.round(rgb[0]*f)},${Math.round(rgb[1]*f)},${Math.round(rgb[2]*f)})`;
+      } else if (st.xy) {
+        const rgb = xyToRgb(st.xy[0], st.xy[1], bri);
+        color = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+      } else if (st.hue != null) {
+        const h = st.hue / 65535 * 360;
+        const sat = (st.sat || 0) / 254 * 100;
+        const lPct = bri / 254 * 50;
+        color = `hsl(${h},${sat}%,${lPct}%)`;
+      }
+      return `<div style="flex:1;min-width:0;background:${color}"></div>`;
+    }).join('');
+    return `<div style="flex:1;display:flex;min-width:0;height:100%;overflow:hidden">${segs}</div>`;
+  }).join('');
+  return `<div class="anim-colors">${bands}</div>`;
+}
+
+// animGroupStepDots: small color dots for each step in the animation.
+// Each dot shows the first lightstate color for that step (compact preview).
+function animGroupStepDots(group) {
+  const scenes = state.scenes || {};
+  const dots = group.sceneIds.map(sid => {
+    const s = scenes[sid];
+    if (!s || !s.lightstates) return `<div class="step-dot" style="background:#333"></div>`;
+    const entries = Object.entries(s.lightstates);
+    if (!entries.length) return `<div class="step-dot" style="background:#333"></div>`;
+    const [, st] = entries[0];
+    if (!st.on) return `<div class="step-dot" style="background:#1a1a2e"></div>`;
+    const bri = st.bri || 254;
+    let color = '#fff';
+    if (st.ct) {
+      const rgb = ctToRgb(st.ct);
+      const f = bri / 254;
+      color = `rgb(${Math.round(rgb[0]*f)},${Math.round(rgb[1]*f)},${Math.round(rgb[2]*f)})`;
+    } else if (st.xy) {
+      const rgb = xyToRgb(st.xy[0], st.xy[1], bri);
+      color = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+    } else if (st.hue != null) {
+      const h = st.hue / 65535 * 360;
+      const sat = (st.sat || 0) / 254 * 100;
+      const lPct = bri / 254 * 50;
+      color = `hsl(${h},${sat}%,${lPct}%)`;
+    }
+    return `<div class="step-dot" style="background:${color}" title="${s.name || sid}"></div>`;
+  }).join('');
+  return `<div class="anim-steps">${dots}</div>`;
+}
+
+// _animTimers: tracks active animation intervals by group ID.
+let _animTimers = {};
+
+// animGroupCard: renders an animation group card for a room.
+// Shows a combined color bar from all step scenes, step dots, the group name,
+// and Play/Stop buttons. Clicking the card toggles playback.
+function animGroupCard(group, gid) {
+  const isPlaying = !!_animTimers[group.id];
+  const scenes = state.scenes || {};
+  const sceneList = group.sceneIds.map((sid, i) => {
+    const s = scenes[sid];
+    if (!s) return '';
+    const colors = sceneColors(s);
+    return `<div class="scene-card kind-he-anim" style="min-width:100px" onclick="event.stopPropagation(); recallSceneToRoom('${sid}','${gid}')">
+      <span class="kind-label"><span class="kind-dot"></span><span>Animation</span></span>
+      ${colors}
+      <div class="separator"></div>
+      <span class="name" title="${s.name||sid}">${i + 1}. ${s.name || sid}</span>
+      <div class="meta"><span class="muted">Step ${i + 1}/${group.sceneIds.length}</span></div>
+    </div>`;
+  }).join('');
+  return `<div class="anim-group${isPlaying ? ' playing' : ''}" id="anim-group-${group.id}" onclick="toggleAnimGroup('${group.id}', '${gid}')">
+    <span class="kind-label" style="font-size:9px;color:var(--text-dim);font-weight:600;text-transform:uppercase;letter-spacing:0.3px;margin-bottom:2px;display:flex;align-items:center;gap:0"><span class="kind-dot" style="background:#f6b26b"></span><span style="margin-left:6px">Animation</span></span>
+    ${animGroupColors(group)}
+    <div class="anim-sep"></div>
+    <span class="anim-name" title="${group.name}">${group.name}</span>
+    <div class="anim-meta">
+      <span class="muted">HE Animation</span>
+      <span class="muted">${group.sceneIds.length} steps</span>
+    </div>
+    <div class="anim-actions" onclick="event.stopPropagation()">
+      <button class="btn sm ${isPlaying ? 'danger' : 'primary'}" onclick="${isPlaying ? `stopAnimation('${group.id}')` : `playAnimation('${group.id}', '${gid}')`}">${isPlaying ? 'Stop' : 'Play'}</button>
+      <button class="btn sm" onclick="expandAnimGroup('${group.id}')">Steps</button>
+    </div>
+    <div class="anim-step-list" id="anim-steps-${group.id}" style="display:none;margin-top:6px">
+      <div class="scene-grid" style="grid-template-columns:repeat(auto-fill,minmax(100px,1fr))">${sceneList}</div>
+    </div>
+  </div>`;
+}
+
+function expandAnimGroup(groupId) {
+  const el = document.getElementById(`anim-steps-${groupId}`);
+  if (el) el.style.display = el.style.display === 'none' ? '' : 'none';
+}
+
+function toggleAnimGroup(groupId, gid) {
+  if (_animTimers[groupId]) stopAnimation(groupId);
+  else playAnimation(groupId, gid);
+}
+
+// playAnimation: cycles through the scenes in an animation group, recalling
+// each one in sequence with a configurable interval. Uses the group's
+// scenes' original group for recall, or the specified gid as fallback.
+// Clears any previously selected scene/palette for the room.
+function playAnimation(groupId, gid) {
+  const group = _rlAnimGroups.find(g => g.id === groupId);
+  if (!group || group.sceneIds.length === 0) return;
+  // Stop all other HE animations and client-side cycles for this room
+  stopAnimationsForRoom(gid);
+  for (const otherId of Object.keys(_animTimers)) {
+    if (otherId !== groupId) stopAnimation(otherId);
+  }
+  delete _selectedScenes[gid];
+  let step = 0;
+  const interval = 3000; // 3 seconds per step
+  const recallStep = async () => {
+    const sid = group.sceneIds[step % group.sceneIds.length];
+    const s = state.scenes?.[sid];
+    if (s) {
+      await recallSceneToRoom(sid, gid);
+    }
+    step++;
+  };
+  recallStep();
+  _animTimers[groupId] = setInterval(recallStep, interval);
+  renderTab();
+}
+
+function stopAnimation(groupId) {
+  if (_animTimers[groupId]) {
+    clearInterval(_animTimers[groupId]);
+    delete _animTimers[groupId];
+    renderTab();
+  }
+}
+
+// renderRoomSelector: renders a row of selectable room cards (radio-button style).
+// Clicking a room sets _selectedRoom and re-renders.
+function renderRoomSelector() {
+  const groups = state.groups || {};
+  const realGroups = Object.entries(groups).filter(([_, g]) => g.type !== 'Entertainment');
+  if (!realGroups.length) return '';
+  if (_selectedRoom === null || !groups[_selectedRoom]) {
+    _selectedRoom = realGroups[0][0];
+  }
+  const buttons = realGroups.map(([gid, g]) => {
+    const lights = g.lights || [];
+    const onCount = lights.filter(lid => state.lights?.[lid]?.state?.on).length;
+    const selected = String(_selectedRoom) === String(gid);
+    return `<div class="room-pick${selected ? ' selected' : ''}" data-room-id="${gid}" onclick="selectRoom('${gid}')">
+      <span class="room-pick-name">${g.name}</span>
+      <span class="room-pick-count">${onCount}/${lights.length} ${g.type === 'Entertainment' ? 'area' : 'room'}</span>
+    </div>`;
+  }).join('');
+  return `<div class="room-selector">${buttons}</div>`;
+}
+
+function selectRoom(gid) {
+  _selectedRoom = gid;
+  renderTab();
+}
+
+function renderRoomBriBar() {
+  const gid = _selectedRoom;
+  const g = state.groups?.[gid];
+  if (!g) return '';
+  const lights = g.lights || [];
+  const onLights = lights.filter(lid => state.lights?.[lid]?.state?.on);
+  if (!onLights.length) return '';
+  const avgBri = Math.round(onLights.reduce((sum, lid) => sum + (state.lights[lid].state.bri || 0), 0) / onLights.length);
+  const pct = Math.round(avgBri / 254 * 100);
+  return `<div class="room-bri-bar">
+    <label>Brightness</label>
+    <input type="range" min="1" max="254" value="${avgBri}" oninput="document.getElementById('room-bri-val').textContent=Math.round(this.value/254*100)+'%'" onchange="setGroupBri('${gid}', this.value)">
+    <span class="bri-val" id="room-bri-val">${pct}%</span>
+  </div>`;
+}
+
+let _groupBriTimer = null;
+async function setGroupBri(gid, val) {
+  const bri = parseInt(val);
+  clearTimeout(_groupBriTimer);
+  _groupBriTimer = setTimeout(async () => {
+    await v1Put(`groups/${gid}/action`, { bri, on: true });
+    const g = state.groups?.[gid];
+    if (g) for (const lid of (g.lights||[])) {
+      if (state.lights?.[lid]?.state) {
+        state.lights[lid].state.bri = bri;
+        state.lights[lid].state.on = true;
+      }
+    }
+    updateLocalState({});
+  }, 150);
+}
+
+// deleteHeEffectScenes: removes all HE Effect scenes from the bridge.
+// These are standalone Hue Essentials effect scenes not part of any
+// resourcelink animation group. They clutter the scene list and are
+// typically not needed once the animation groups are set up.
+async function deleteHeEffectScenes() {
+  const scenes = state.scenes || {};
+  const heEffectIds = [];
+  for (const [sid, s] of Object.entries(scenes)) {
+    if (classifyScene(sid, s) === 'he-effect') heEffectIds.push(sid);
+  }
+  if (!heEffectIds.length) {
+    alert('No HE Effect scenes found on the bridge.');
+    return;
+  }
+  const names = heEffectIds.map(sid => `  - ${scenes[sid].name || sid}`).join('\n');
+  if (!confirm(`Delete ${heEffectIds.length} HE Effect scene(s) from the bridge?\n\n${names}`)) return;
+  for (const sid of heEffectIds) {
+    try { await v1Delete(`scenes/${sid}`); } catch (e) { console.warn(`Failed to delete scene ${sid}:`, e); }
+  }
+  loadState();
+}
+
+// builtinSceneForRoom: finds the builtin scene variant that belongs to the
+// selected room. The bridge creates one GroupScene per room for each builtin
+// name (Relax, Read, etc.), so we match by name + group.
+function builtinSceneForRoom(name, gid) {
+  const scenes = state.scenes || {};
+  for (const [sid, s] of Object.entries(scenes)) {
+    if (s.name === name && String(s.group) === String(gid)) return sid;
+  }
+  // Fallback: first scene with that name
+  for (const [sid, s] of Object.entries(scenes)) {
+    if (s.name === name) return sid;
+  }
+  return null;
+}
+
+// renderScenes: builds a single global scene grid that applies to _selectedRoom.
+// Combines palette scenes and bridge scenes into one ordered list.
+// Builtin scenes are deduplicated by name (one card per name, not one per room).
+// Order is persisted globally in localStorage (ORDER_KEY.scenes_global).
+function renderScenes() {
+  const gid = _selectedRoom;
+  if (!gid) return '';
+  const order = loadOrder();
+  const savedSceneOrder = order.scenes_global;
+  const palIds = PALETTE_SCENES.map(p => p.id);
+  const scenes = state.scenes || {};
+  const animSceneIds = new Set(_rlAnimGroups.flatMap(g => g.sceneIds));
+
+  // Deduplicate builtin scenes: keep one per name, prefer the one matching gid
+  const seenBuiltinNames = new Set();
+  const dedupedBridgeIds = [];
+  for (const sid of Object.keys(scenes)) {
+    if (animSceneIds.has(sid)) continue;
+    const s = scenes[sid];
+    const kind = classifyScene(sid, s);
+    if (kind === 'he-effect') continue; // skip HE Effect scenes
+    if (kind === 'builtin') {
+      if (seenBuiltinNames.has(s.name)) continue;
+      seenBuiltinNames.add(s.name);
+      const roomMatch = builtinSceneForRoom(s.name, gid);
+      dedupedBridgeIds.push(roomMatch || sid);
+    } else {
+      dedupedBridgeIds.push(sid);
+    }
+  }
+  // Order: Hue (builtin) first, then Bridge Scene (custom), then Local Scene (palette)
+  const builtinIds = [];
+  const otherIds = [];
+  for (const id of dedupedBridgeIds) {
+    const s = scenes[id];
+    if (s && classifyScene(id, s) === 'builtin') builtinIds.push(id);
+    else otherIds.push(id);
+  }
+  const seqs = getSequences();
+  const seqIds = seqs.map(s => s.id);
+  const allIds = [...builtinIds, ...otherIds, ...palIds, ...seqIds];
+  let orderedIds;
+  if (savedSceneOrder) {
+    const known = new Set(allIds);
+    // Filter saved order, but also check by name for builtin dedup
+    orderedIds = savedSceneOrder.filter(id => {
+      if (id.startsWith('_pal_') || id.startsWith('_seq_')) return known.has(id);
+      const s = scenes[id];
+      if (!s) return false;
+      const kind = classifyScene(id, s);
+      if (kind === 'he-effect') return false;
+      if (kind === 'builtin') {
+        // Accept if this is the first builtin with this name in the list
+        if (seenBuiltinNames.has(s.name)) return false;
+        seenBuiltinNames.add(s.name);
+        return true;
+      }
+      return known.has(id);
+    });
+    for (const id of allIds) if (!orderedIds.includes(id)) orderedIds.push(id);
+  } else {
+    orderedIds = allIds;
+  }
+  const cards = orderedIds.map(id => {
+    if (id.startsWith('_pal_')) {
+      const p = PALETTE_SCENES.find(p => p.id === id);
+      return p ? sceneCardForPalette(p, gid) : '';
+    }
+    if (id.startsWith('_seq_')) {
+      const seq = seqs.find(s => s.id === id);
+      return seq ? sceneCardForSequence(seq, gid) : '';
+    }
+    if (animSceneIds.has(id)) return '';
+    const s = scenes[id];
+    return s ? sceneCardForRoom(id, s, gid) : '';
+  }).join('');
+  const animCards = _rlAnimGroups.map(g => animGroupCard(g, gid)).join('');
+  const animSection = animCards ? `<div class="anim-grid" style="margin-top:8px">${animCards}</div>` : '';
+  const seqBtn = `<button class="btn sm" style="margin-top:8px;margin-bottom:4px" onclick="editSequence(null)">+ Create Sequence</button>`;
+  return `${seqBtn}<div class="scene-grid" style="margin-top:4px" data-scene-grid="global">${cards}</div>${animSection}`;
+}
+
+// sceneCardForPalette: renders a palette scene card.
+// Color bar shows the palette's colors; separator line below; name and
+// animate toggle in meta row. Clicking applies the palette to the room.
+function sceneCardForPalette(p, gid) {
+  const segs = p.colors.map(c => {
+    const rgb = xyToRgb(c[0], c[1], 180);
+    return `<div class="seg" style="background:rgb(${rgb[0]},${rgb[1]},${rgb[2]})"></div>`;
+  }).join('');
+  const animKey = `pal_${p.id}_${gid}`;
+  const isAnim = !!_animations[animKey];
+  const selected = _selectedScenes[gid] === p.id;
+  const kind = 'palette';
+  return `<div class="scene-card draggable kind-${kind}${selected?' selected':''}" draggable="true" data-scene-id="${p.id}" onclick="applyPalette('${p.id}','${gid}')">
+    <span class="kind-label"><span class="kind-dot"></span><span>${KIND_LABELS[kind]}</span></span>
+    <div class="colors">${segs}</div>
+    <span class="name" title="${p.name}">${p.name}</span>
+    <div class="meta">
+      <span class="cycle-glyph">&#x21BB;</span>
+      <span class="power-glyph${isAnim?' on':''}" onclick="event.stopPropagation(); toggleAnimation('${animKey}','pal','${p.id}','${gid}')" title="Cycle on/off">&#x23FB;</span>
+    </div>
+  </div>`;
+}
+
+// sceneCardForSequence: renders a sequence card showing a combined color bar
+// from all member scenes/palettes. Draggable onto remote buttons to assign
+// the entire cycle. Clicking applies the first scene in the sequence to the room.
+function sceneCardForSequence(seq, gid) {
+  const kind = 'sequence';
+  // Build a combined color bar: each member scene contributes its color segments
+  const segs = (seq.sceneIds || []).map(sid => {
+    if (sid.startsWith('_pal_')) {
+      const pal = PALETTE_SCENES.find(p => p.id === sid);
+      if (!pal) return '';
+      // Use first color of palette as a single segment
+      const rgb = xyToRgb(pal.colors[0][0], pal.colors[0][1], 180);
+      return `<div class="seg" style="background:rgb(${rgb[0]},${rgb[1]},${rgb[2]})" title="${pal.name}"></div>`;
+    }
+    const s = state.scenes?.[sid];
+    if (!s || !s.lightstates) return '';
+    const entries = Object.entries(s.lightstates);
+    if (!entries.length) return '';
+    // Use first light's color as representative
+    const [, st] = entries[0];
+    if (!st.on) return `<div class="seg off" title="${s.name}"></div>`;
+    const bri = st.bri || 254;
+    let color = '#fff';
+    if (st.ct) {
+      const rgb = ctToRgb(st.ct);
+      const f = bri / 254;
+      color = `rgb(${Math.round(rgb[0]*f)},${Math.round(rgb[1]*f)},${Math.round(rgb[2]*f)})`;
+    } else if (st.xy) {
+      const rgb = xyToRgb(st.xy[0], st.xy[1], bri);
+      color = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+    } else if (st.hue != null) {
+      const h = st.hue / 65535 * 360;
+      const sat = (st.sat || 0) / 254 * 100;
+      const lPct = bri / 254 * 50;
+      color = `hsl(${h},${sat}%,${lPct}%)`;
+    }
+    return `<div class="seg" style="background:${color}" title="${s.name}"></div>`;
+  }).join('');
+  const selected = _selectedScenes[gid] === seq.id;
+  const stepCount = (seq.sceneIds || []).length;
+  return `<div class="scene-card draggable kind-${kind}${selected?' selected':''}" draggable="true" data-scene-id="${seq.id}" onclick="applySequence('${seq.id}','${gid}')">
+    <span class="kind-label"><span class="kind-dot"></span><span>${KIND_LABELS[kind]} &middot; ${stepCount} steps</span></span>
+    <div class="colors">${segs}</div>
+    <span class="name" title="${seq.name}">${seq.name}</span>
+    <div class="meta">
+      <button class="btn sm" style="padding:1px 6px;font-size:9px" onclick="event.stopPropagation(); editSequence('${seq.id}')">Edit</button>
+      <button class="btn sm danger" style="padding:1px 6px;font-size:9px;margin-left:auto" onclick="event.stopPropagation(); deleteSequencePrompt('${seq.id}')">Del</button>
+    </div>
+  </div>`;
+}
+
+// applySequence: applies the first scene in a sequence to the room.
+// The full sequence is meant for remote button cycling, not direct playback.
+async function applySequence(seqId, gid) {
+  const seq = getSequence(seqId);
+  if (!seq || !seq.sceneIds?.length) return;
+  const firstId = seq.sceneIds[0];
+  if (firstId.startsWith('_pal_')) {
+    await applyPalette(firstId, gid);
+  } else {
+    await recallSceneToRoom(firstId, gid);
+  }
+}
+
+// editSequence: opens a dialog to create/edit a sequence.
+function editSequence(seqId) {
+  const seq = seqId ? getSequence(seqId) : null;
+  const name = seq?.name || '';
+  const sceneIds = seq?.sceneIds || [];
+  _seqEditIds = [...sceneIds];
+  const scenes = state.scenes || {};
+  const allScenes = Object.entries(scenes)
+    .filter(([id, s]) => {
+      const kind = classifyScene(id, s);
+      return kind !== 'he-effect';
+    })
+    .map(([id, s]) => ({ id, name: s.name || id }));
+  const palOpts = PALETTE_SCENES.map(p => ({ id: p.id, name: p.name }));
+  const allOpts = [...allScenes, ...palOpts];
+
+  const selectedHtml = sceneIds.map((sid, idx) => {
+    const sname = sid.startsWith('_pal_')
+      ? PALETTE_SCENES.find(p => p.id === sid)?.name || sid
+      : scenes[sid]?.name || sid;
+    return `<div class="cycle-list-item" data-seq-idx="${idx}">
+      <span class="muted">${idx + 1}.</span>
+      <span class="pill">${sname}</span>
+      <span class="cycle-remove" onclick="seqRemoveScene(${idx})" style="cursor:pointer;color:var(--danger)">&times;</span>
+    </div>`;
+  }).join('');
+
+  const opts = allOpts.map(o => `<option value="${o.id}">${o.name}</option>`).join('');
+
+  showDialog(`
+    <h2>${seq ? 'Edit' : 'Create'} Sequence</h2>
+    <div class="form-row">
+      <label>Name</label>
+      <input type="text" id="seq-name" value="${name}" placeholder="e.g. Warm Cycle">
+    </div>
+    <div class="form-row">
+      <label>Scenes in sequence (in cycle order)</label>
+      <div class="cycle-list" id="seq-scenes">${selectedHtml || '<p class="muted">No scenes yet. Add some below.</p>'}</div>
+    </div>
+    <div class="cycle-add-row">
+      <select id="seq-add-select">${opts}</select>
+      <button class="btn sm" onclick="seqAddScene()">Add</button>
+    </div>
+    <div style="display:flex;gap:6px;margin-top:12px">
+      <button class="btn sm primary" onclick="seqSave('${seqId || ''}')">Save</button>
+      <button class="btn sm" onclick="closeDialog()">Cancel</button>
+    </div>
+  `);
+}
+
+function seqAddScene() {
+  const sel = document.getElementById('seq-add-select');
+  const sid = sel.value;
+  if (!sid) return;
+  _seqEditIds = _seqEditIds || [];
+  if (_seqEditIds.includes(sid)) return;
+  _seqEditIds.push(sid);
+  seqRenderEditList();
+}
+
+function seqRemoveScene(idx) {
+  _seqEditIds = _seqEditIds || [];
+  _seqEditIds.splice(idx, 1);
+  seqRenderEditList();
+}
+
+function seqRenderEditList() {
+  const scenes = state.scenes || {};
+  const container = document.getElementById('seq-scenes');
+  if (!container) return;
+  if (!_seqEditIds || !_seqEditIds.length) {
+    container.innerHTML = '<p class="muted">No scenes yet. Add some below.</p>';
+    return;
+  }
+  container.innerHTML = _seqEditIds.map((sid, idx) => {
+    const sname = sid.startsWith('_pal_')
+      ? PALETTE_SCENES.find(p => p.id === sid)?.name || sid
+      : scenes[sid]?.name || sid;
+    return `<div class="cycle-list-item" data-seq-idx="${idx}">
+      <span class="muted">${idx + 1}.</span>
+      <span class="pill">${sname}</span>
+      <span class="cycle-remove" onclick="seqRemoveScene(${idx})" style="cursor:pointer;color:var(--danger)">&times;</span>
+    </div>`;
+  }).join('');
+}
+
+function seqSave(existingId) {
+  const name = document.getElementById('seq-name').value.trim();
+  if (!name) return;
+  const sceneIds = _seqEditIds || [];
+  if (!sceneIds.length) return;
+  if (existingId) {
+    const seq = getSequence(existingId);
+    if (seq) {
+      seq.name = name;
+      seq.sceneIds = sceneIds;
+      saveSequence(seq);
+    }
+  } else {
+    createSequence(name, sceneIds);
+  }
+  _seqEditIds = null;
+  closeDialog();
+  renderTab();
+}
+
+function deleteSequencePrompt(id) {
+  const seq = getSequence(id);
+  if (!seq) return;
+  if (!confirm(`Delete sequence "${seq.name}"?`)) return;
+  deleteSequence(id);
+  renderTab();
+}
+
+let _seqEditIds = null;
+// cycling through the palette colors. Updates local state optimistically.
+async function applyPalette(palId, gid) {
+  const pal = PALETTE_SCENES.find(p => p.id === palId);
+  if (!pal) return;
+  const g = state.groups?.[gid];
+  if (!g) return;
+  const lights = g.lights || [];
+  for (let i = 0; i < lights.length; i++) {
+    const c = pal.colors[i % pal.colors.length];
+    const ls = { on: true, bri: 180, xy: c };
+    await v1Put(`lights/${lights[i]}/state`, ls);
+    if (state.lights?.[lights[i]]?.state) {
+      state.lights[lights[i]].state.on = true;
+      state.lights[lights[i]].state.bri = 180;
+      state.lights[lights[i]].state.xy = c;
+      state.lights[lights[i]].state.colormode = 'xy';
+    }
+  }
+  stopAnimationsForRoom(gid);
+  _selectedScenes[gid] = palId;
+  updateLocalState({});
+}
+
+// sceneCardForRoom: renders a bridge scene card for a room.
+// Shows the scene's lightstate colors as a bar, a 1px separator, the name,
+// and the category label + animate toggle. Clicking recalls the scene to
+// the room (applies lightstates to matching lights).
+function sceneCardForRoom(id, s, gid) {
+  const kind = classifyScene(id, s);
+  // For builtin scenes, use the room-matching variant for color preview
+  let displayScene = s;
+  if (kind === 'builtin' && BUILTIN_SCENES.has(s.name) && String(s.group) !== String(gid)) {
+    const roomSceneId = builtinSceneForRoom(s.name, gid);
+    if (roomSceneId) displayScene = state.scenes?.[roomSceneId] || s;
+  }
+  const animKey = `scene_${id}_${gid}`;
+  const isAnim = !!_animations[animKey];
+  const selected = _selectedScenes[gid] === id;
+  return `<div class="scene-card draggable kind-${kind}${selected?' selected':''}" draggable="true" data-scene-id="${id}" onclick="recallSceneToRoom('${id}','${gid}')">
+    <span class="kind-label"><span class="kind-dot"></span><span>${KIND_LABELS[kind] || 'Scene'}</span></span>
+    ${sceneColors(displayScene)}
+    <span class="name" title="${s.name||'?'}">${s.name || '?'}</span>
+    <div class="meta">
+      <span class="cycle-glyph">&#x21BB;</span>
+      <span class="power-glyph${isAnim?' on':''}" onclick="event.stopPropagation(); toggleAnimation('${animKey}','scene','${id}','${gid}')" title="Cycle on/off">&#x23FB;</span>
+    </div>
+  </div>`;
+}
+
+// recallSceneToRoom: applies a bridge scene's lightstates to a room's lights.
+// Unlike recallScene (which uses the scene's original group), this applies
+// lightstates to whichever lights in the target room have matching entries.
+// Updates local state optimistically and marks the scene as selected.
+async function recallSceneToRoom(sceneId, gid) {
+  let s = state.scenes[sceneId];
+  if (!s) return;
+  // For builtin scenes, find the variant that belongs to the selected room.
+  // The bridge creates one GroupScene per room for each builtin name.
+  if (BUILTIN_SCENES.has(s.name) && String(s.group) !== String(gid)) {
+    const roomSceneId = builtinSceneForRoom(s.name, gid);
+    if (roomSceneId && roomSceneId !== sceneId) {
+      sceneId = roomSceneId;
+      s = state.scenes[sceneId];
+    }
+  }
+  const g = state.groups[gid];
+  if (!g) return;
+  const lightstates = s.lightstates || {};
+  let applied = 0;
+  for (const lid of (g.lights||[])) {
+    const ls = lightstates[lid];
+    if (ls) {
+      await v1Put(`lights/${lid}/state`, ls);
+      if (state.lights?.[lid]?.state) {
+        state.lights[lid].state.on = ls.on ?? true;
+        if (ls.bri != null) state.lights[lid].state.bri = ls.bri;
+        if (ls.xy) state.lights[lid].state.xy = ls.xy;
+        if (ls.ct) state.lights[lid].state.ct = ls.ct;
+        if (ls.hue != null) state.lights[lid].state.hue = ls.hue;
+        if (ls.sat != null) state.lights[lid].state.sat = ls.sat;
+      }
+      applied++;
+    }
+  }
+  // Fallback: if no lightstates matched the room's lights, extract the scene's
+  // unique colors and apply them per-light (same approach as getSceneColors
+  // uses for animations). This handles scenes whose lightstates are keyed to
+  // lights from a different group — the bridge's native scene recall won't
+  // work cross-group, so we apply colors directly.
+  if (applied === 0) {
+    const colors = getSceneColors(`scene_${sceneId}_${gid}`, 'scene', sceneId, gid);
+    const lights = g.lights || [];
+    for (let i = 0; i < lights.length; i++) {
+      const c = colors[i % colors.length];
+      if (!c) continue;
+      const body = { on: true, bri: c.bri };
+      if (c.ct) body.ct = c.ct;
+      else if (c.hue != null) { body.hue = c.hue; body.sat = c.sat || 254; }
+      else body.xy = c.xy;
+      await v1Put(`lights/${lights[i]}/state`, body);
+      if (state.lights?.[lights[i]]?.state) {
+        state.lights[lights[i]].state.on = true;
+        state.lights[lights[i]].state.bri = c.bri;
+        if (c.ct) state.lights[lights[i]].state.ct = c.ct;
+        else if (c.hue != null) { state.lights[lights[i]].state.hue = c.hue; state.lights[lights[i]].state.sat = c.sat || 254; }
+        else state.lights[lights[i]].state.xy = c.xy;
+        state.lights[lights[i]].state.colormode = c.ct ? 'ct' : (c.hue != null ? 'hs' : 'xy');
+      }
+    }
+  }
+  stopAnimationsForRoom(gid);
+  _selectedScenes[gid] = sceneId;
+  updateLocalState({});
+}
+
+// ─────────────────────────────────────────────────────────────
+// Client-side scene animation.
+// Cycles through a scene's/palette's colors by rotating the color offset
+// across the room's lights at ANIM_INTERVAL ms. This is a lightweight
+// client-side animation that sends direct light state commands — it does
+// not use the Hue Entertainment API. Intended for simple effects; dynamic
+// effects should eventually move to Home Assistant + Entertainment API.
+// ─────────────────────────────────────────────────────────────
+const _animations = {};
+const _selectedScenes = {}; // gid -> sceneId
+const ANIM_INTERVAL = 2000; // ms between steps
+
+function getSceneColors(key, type, id, gid) {
+  const g = state.groups?.[gid];
+  if (!g) return [];
+  const lights = g.lights || [];
+  if (type === 'pal') {
+    const pal = PALETTE_SCENES.find(p => p.id === id);
+    if (!pal) return [];
+    return lights.map((_, i) => ({ xy: pal.colors[i % pal.colors.length], bri: 180 }));
+  }
+  if (type === 'scene') {
+    let s = state.scenes?.[id];
+    if (!s) return [];
+    // For builtin scenes, use the variant belonging to this room
+    if (BUILTIN_SCENES.has(s.name) && String(s.group) !== String(gid)) {
+      const roomSceneId = builtinSceneForRoom(s.name, gid);
+      if (roomSceneId) s = state.scenes?.[roomSceneId];
+      if (!s) return [];
+    }
+    const ls = s.lightstates || {};
+    const entries = Object.entries(ls);
+    if (!entries.length) return [];
+
+    // If the scene has lightstates for all (or most) lights in the room,
+    // use per-light states directly. Otherwise, extract the unique colors
+    // and cycle them across all lights (like palette scenes do).
+    const roomLightIds = new Set(lights);
+    const matchedCount = entries.filter(([lid]) => roomLightIds.has(lid)).length;
+
+    if (matchedCount >= lights.length) {
+      // Per-light states: each light gets its own state from the scene
+      return lights.map(lid => {
+        const st = ls[lid];
+        if (!st) return { xy: [0.4, 0.4], bri: 180 };
+        return { xy: st.xy || [0.4, 0.4], bri: st.bri || 180, ct: st.ct, hue: st.hue, sat: st.sat };
+      });
+    }
+
+    // Few lightstates: extract unique colors and cycle across all lights
+    const uniqueColors = [];
+    const seen = new Set();
+    for (const [, st] of entries) {
+      if (!st.on) continue;
+      const key = `${st.xy?.[0]},${st.xy?.[1]},${st.ct},${st.hue},${st.sat},${st.bri}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        uniqueColors.push({ xy: st.xy || [0.4, 0.4], bri: st.bri || 180, ct: st.ct, hue: st.hue, sat: st.sat });
+      }
+    }
+    if (!uniqueColors.length) return [];
+    return lights.map((_, i) => uniqueColors[i % uniqueColors.length]);
+  }
+  return [];
+}
+
+function toggleAnimation(key, type, id, gid) {
+  if (_animations[key]) {
+    clearInterval(_animations[key].timer);
+    delete _animations[key];
+    renderTab();
+  } else {
+    const colors = getSceneColors(key, type, id, gid);
+    if (!colors.length) return;
+    const g = state.groups?.[gid];
+    const lights = g?.lights || [];
+    let step = 0;
+    const tick = async () => {
+      const offset = step % colors.length;
+      for (let i = 0; i < lights.length; i++) {
+        const c = colors[(i + offset) % colors.length];
+        const body = { on: true, bri: c.bri };
+        if (c.ct) body.ct = c.ct;
+        else if (c.hue != null) { body.hue = c.hue; body.sat = c.sat || 254; }
+        else body.xy = c.xy;
+        await v1Put(`lights/${lights[i]}/state`, body);
+        if (state.lights?.[lights[i]]?.state) {
+          state.lights[lights[i]].state.on = true;
+          state.lights[lights[i]].state.bri = c.bri;
+          if (c.ct) state.lights[lights[i]].state.ct = c.ct;
+          else if (c.hue != null) { state.lights[lights[i]].state.hue = c.hue; state.lights[lights[i]].state.sat = c.sat || 254; }
+          else state.lights[lights[i]].state.xy = c.xy;
+          state.lights[lights[i]].state.colormode = c.ct ? 'ct' : (c.hue != null ? 'hs' : 'xy');
+        }
+      }
+      updateLocalState({});
+      step++;
+    };
+    tick(); // apply immediately
+    _animations[key] = { timer: setInterval(tick, ANIM_INTERVAL), type, id, gid };
+  }
+}
+
+function stopAllAnimations() {
+  for (const key of Object.keys(_animations)) {
+    clearInterval(_animations[key].timer);
+    delete _animations[key];
+  }
+}
+
+// stopAnimationsForRoom: stops all client-side animations and HE animation
+// timers targeting the given room, to prevent race conditions when a
+// scene or palette is manually selected.
+function stopAnimationsForRoom(gid) {
+  for (const key of Object.keys(_animations)) {
+    if (_animations[key].gid === gid) {
+      clearInterval(_animations[key].timer);
+      delete _animations[key];
+    }
+  }
+  for (const groupId of Object.keys(_animTimers)) {
+    const group = _rlAnimGroups.find(g => g.id === groupId);
+    if (group) {
+      const scenes = state.scenes || {};
+      const targetsRoom = group.sceneIds.some(sid => {
+        const s = scenes[sid];
+        return s && String(s.group) === String(gid);
+      });
+      if (targetsRoom) stopAnimation(groupId);
+    }
+  }
+}
+
+function renderLightsPreview() {
+  const lights = state.lights || {};
+  const groups = state.groups || {};
+  const realGroups = Object.entries(groups).filter(([_, g]) => g.type !== 'Entertainment');
+  if (!realGroups.length) return '';
+
+  if (_selectedRoom === null || !groups[_selectedRoom]) {
+    _selectedRoom = realGroups[0][0];
+  }
+  const gid = _selectedRoom;
+  const g = groups[gid];
+  const orderedLights = getOrderedLights(gid, g);
+  const onCount = orderedLights.filter(lid => lights[lid]?.state?.on).length;
+  const cards = orderedLights.map(lid => lights[lid] ? renderLightCard(lid, lights[lid]) : '').join('');
+
+  return `${renderRoomSelector()}
+    ${renderRoomBriBar()}
+    <div class="holon" style="margin-top:8px">
+      <div class="holon-header">
+        <span class="name">${g.name}</span>
+        <span class="muted" style="font-size:10px">${onCount}/${orderedLights.length} on &middot; ${g.type === 'Entertainment' ? 'area' : 'room'}</span>
+        <div class="actions">
+          <button class="btn sm primary" style="min-width:40px" onclick="setGroup(${gid},{on:true})">On</button>
+          <button class="btn sm" style="min-width:40px" onclick="setGroup(${gid},{on:false})">Off</button>
+        </div>
+      </div>
+      <div class="holon-body">
+        <div class="light-grid" data-light-grid="${gid}">${cards}</div>
+      </div>
+    </div>
+    ${renderScenes()}`;
+}
+
+// updateLocalState: merges a patch into `state`, saves to cache, and re-renders.
+// Used by optimistic updates (toggle, brightness, scene recall, palette apply)
+// to avoid a full /api/state round-trip after every user action.
+function updateLocalState(patch) {
+  Object.assign(state, patch);
+  saveCache(state);
+  renderTab();
+}
+
+async function setGroup(gid, body) {
+  await v1Put(`groups/${gid}/action`, body);
+  // Optimistically update local light states
+  const g = state.groups?.[gid];
+  if (g && body.on != null) {
+    for (const lid of (g.lights||[])) {
+      if (state.lights?.[lid]?.state) {
+        state.lights[lid].state.on = body.on;
+        if (body.bri != null) state.lights[lid].state.bri = body.bri;
+      }
+    }
+    updateLocalState({});
+  }
+}
+
+let _briTimers = {};
+function onBriInput(id, val) {
+  const el = document.querySelector(`#dash-lights .light-card:nth-child(${parseInt(id)}) .info`);
+  if (el) el.textContent = el.textContent.replace(/\d+%/, `${Math.round(val/254*100)}%`);
+}
+function onBriCommit(id, val) {
+  clearTimeout(_briTimers[id]);
+  _briTimers[id] = setTimeout(async () => {
+    await v1Put(`lights/${id}/state`, { bri: parseInt(val), on: true });
+    if (state.lights?.[id]?.state) {
+      state.lights[id].state.bri = parseInt(val);
+      state.lights[id].state.on = true;
+      updateLocalState({});
+    }
+  }, 100);
+}
+
+function sceneColors(s) {
+  const ls = s.lightstates || {};
+  const entries = Object.entries(ls);
+  if (!entries.length) return '';
+  const segs = entries.slice(0, 12).map(([lid, st]) => {
+    if (st.on === false) return `<div class="seg off" title="${state.lights?.[lid]?.name||lid}: off"></div>`;
+    const bri = st.bri || 254;
+    let color = '#fff';
+    if (st.ct) {
+      const rgb = ctToRgb(st.ct);
+      const f = bri / 254;
+      color = `rgb(${Math.round(rgb[0]*f)},${Math.round(rgb[1]*f)},${Math.round(rgb[2]*f)})`;
+    } else if (st.xy) {
+      const rgb = xyToRgb(st.xy[0], st.xy[1], bri);
+      color = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+    } else if (st.hue != null) {
+      const h = st.hue / 65535 * 360;
+      const sat = (st.sat || 0) / 254 * 100;
+      const lPct = bri / 254 * 50;
+      color = `hsl(${h},${sat}%,${lPct}%)`;
+    }
+    return `<div class="seg" style="background:${color}" title="${state.lights?.[lid]?.name||lid}"></div>`;
+  }).join('');
+  return `<div class="colors">${segs}</div>`;
+}
+
+// miniSceneCard: renders a compact scene/palette card for embedding inside
+// remote button event rows. Shows the color bar and name in a small format.
+// For palette scenes, renders palette colors. For bridge scenes, renders lightstate colors.
+function miniSceneCard(sceneId) {
+  if (sceneId.startsWith('_seq_')) {
+    const seq = getSequence(sceneId);
+    if (!seq) return '';
+    // Show combined colors from all scenes in the sequence
+    const segs = (seq.sceneIds || []).map(sid => {
+      if (sid.startsWith('_pal_')) {
+        const pal = PALETTE_SCENES.find(p => p.id === sid);
+        if (!pal) return '';
+        const rgb = xyToRgb(pal.colors[0][0], pal.colors[0][1], 180);
+        return `<div class="seg" style="background:rgb(${rgb[0]},${rgb[1]},${rgb[2]})"></div>`;
+      }
+      const s = state.scenes?.[sid];
+      if (!s || !s.lightstates) return '';
+      const entries = Object.entries(s.lightstates);
+      if (!entries.length) return '';
+      const [, st] = entries[0];
+      if (!st.on) return `<div class="seg off"></div>`;
+      const bri = st.bri || 254;
+      let color = '#fff';
+      if (st.ct) {
+        const rgb = ctToRgb(st.ct);
+        const f = bri / 254;
+        color = `rgb(${Math.round(rgb[0]*f)},${Math.round(rgb[1]*f)},${Math.round(rgb[2]*f)})`;
+      } else if (st.xy) {
+        const rgb = xyToRgb(st.xy[0], st.xy[1], bri);
+        color = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+      } else if (st.hue != null) {
+        const h = st.hue / 65535 * 360;
+        const sat = (st.sat || 0) / 254 * 100;
+        const lPct = bri / 254 * 50;
+        color = `hsl(${h},${sat}%,${lPct}%)`;
+      }
+      return `<div class="seg" style="background:${color}"></div>`;
+    }).join('');
+    return `<div class="mini-scene-card"><div class="colors">${segs}</div><span class="name">${seq.name}</span></div>`;
+  }
+  if (sceneId.startsWith('_pal_')) {
+    const pal = PALETTE_SCENES.find(p => p.id === sceneId);
+    if (!pal) return '';
+    const segs = pal.colors.map(c => {
+      const rgb = xyToRgb(c[0], c[1], 180);
+      return `<div class="seg" style="background:rgb(${rgb[0]},${rgb[1]},${rgb[2]})"></div>`;
+    }).join('');
+    return `<div class="mini-scene-card"><div class="colors">${segs}</div><span class="name">${pal.name}</span></div>`;
+  }
+  const s = state.scenes?.[sceneId];
+  if (!s) return '';
+  const colors = sceneColors(s);
+  if (!colors) return `<div class="mini-scene-card"><span class="name muted">${s.name || sceneId}</span></div>`;
+  return `<div class="mini-scene-card">${colors}<span class="name">${s.name || sceneId}</span></div>`;
+}
+
+// miniSceneCardsForCycle: renders a row of mini scene cards for a cycle sequence.
+function miniSceneCardsForCycle(sceneIds) {
+  return sceneIds.map(sid => miniSceneCard(sid)).join('');
+}
+
+function sceneCard(id, s, groupName) {
+  const kind = classifyScene(id, s);
+  const kindLabel = KIND_LABELS[kind] || 'Scene';
+  return `<div class="scene-card kind-${kind}" onclick="recallScene('${id}')">
+    <span class="kind-label"><span class="kind-dot"></span><span>${kindLabel}</span></span>
+    ${sceneColors(s)}
+    <span class="name" title="${s.name||'?'}">${s.name || '?'}</span>
+    <div class="meta"><span class="muted">${(s.type || '?').replace('GroupScene', 'Scene').replace('Lightscene', 'Scene')}</span></div>
+  </div>`;
+}
+
+function renderRemotesFull(remotes) {
+  if (!remotes.length) return '<p class="muted">No remotes found.</p>';
+  return remotes.map(([id, s]) => renderRemote(id, s)).join('');
+}
+
+function renderRulesPreview(count, pct, cls) {
+  const owners = {};
+  for (const r of Object.values(state.rules || {})) {
+    const name = state.whitelist?.[r.owner]?.name || r.owner?.slice(0,12)+'...';
+    owners[name] = (owners[name]||0) + 1;
+  }
+  const ownerList = Object.entries(owners).sort((a,b)=>b[1]-a[1]).map(([name,cnt]) =>
+    `<div style="display:flex;justify-content:space-between;padding:4px 0;font-size:12px"><span>${name}</span><span class="muted">${cnt} rules</span></div>`
+  ).join('');
+  return `<div style="margin-bottom:10px">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+      <span style="font-size:13px">${count} / 200 rules (${pct}%)</span>
+      <span class="badge ${cls||'green'}">${pct > 90 ? 'critical' : pct > 75 ? 'high' : 'ok'}</span>
+    </div>
+    <div class="progress"><div class="fill ${cls||'ok'}" style="width:${pct}%"></div></div>
+  </div>
+  <div>${ownerList}</div>`;
+}
+
+function renderSensorsPreview() {
+  const sensors = state.sensors || {};
+  const types = {};
+  for (const s of Object.values(sensors)) types[s.type] = (types[s.type]||0) + 1;
+  const items = Object.entries(types).sort((a,b)=>b[1]-a[1]).map(([t,c]) =>
+    `<div style="display:flex;justify-content:space-between;padding:4px 0;font-size:12px"><span>${t}</span><span class="muted">${c}</span></div>`
+  ).join('');
+  const lowBattery = Object.values(sensors).filter(s => s.config?.battery != null && s.config.battery <= 15);
+  const batWarn = lowBattery.length ? `<div style="margin-top:8px;padding:8px;background:rgba(220,38,38,0.1);border-radius:6px;font-size:12px"><span style="color:var(--danger)">Low battery:</span> ${lowBattery.map(s=>`${s.name} (${s.config.battery}%)`).join(', ')}</div>` : '';
+  return items + batWarn;
+}
+
+function renderEntertainmentPreview() {
+  const ecs = state.entertainment_configurations || [];
+  if (!ecs.length) return '<p class="muted">No entertainment areas.</p>';
+  return ecs.map(ec => {
+    const status = ec.status || 'inactive';
+    const badge = status === 'active' ? '<span class="badge green">active</span>' : '<span class="badge gray">inactive</span>';
+    return `<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--border)">
+      <span style="font-weight:500">${ec.metadata?.name || ec.name}</span>
+      ${badge}
+      <span class="muted" style="font-size:12px">${(ec.channels||[]).length} channels</span>
+      <span class="muted" style="font-size:12px">${ec.configuration_type}</span>
+    </div>`;
+  }).join('');
+}
+
+function renderWhitelistPreview() {
+  const wl = state.whitelist || {};
+  return Object.entries(wl).map(([token, info]) => {
+    const short = token.slice(0,12) + '...';
+    return `<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;font-size:12px">
+      <span>${info.name || '?'}</span>
+      <span class="muted mono">${short}</span>
+      <span class="muted">${info['last use date'] || 'never'}</span>
+    </div>`;
+  }).join('');
+}
+
+function exportState() {
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `hue_state_${Date.now()}.json`;
+  a.click();
+}
+
+async function allOff() {
+  await v1Put('groups/0/action', { on: false });
+  loadState();
+}
+async function allOn() {
+  await v1Put('groups/0/action', { on: true });
+  loadState();
+}
+
+// ─────────────────────────────────────────────────────────────
+// Lights.
+// Color conversion helpers (ctToRgb, xyToRgb), light card rendering,
+// toggle/brightness/edit actions. Brightness slider uses --thumb-color
+// to color the slider thumb with the light's current color.
+// ─────────────────────────────────────────────────────────────
+function ctToRgb(ct) {
+  // ct is in mireds (153=6500K cool, 500=2000K warm)
+  const kelvin = 1e6 / ct;
+  let r, g, b;
+  if (kelvin <= 6600) {
+    r = 255;
+    g = 99.4708 * Math.log(kelvin / 100) - 161.1196;
+    if (kelvin <= 1900) b = 0;
+    else b = 138.5177 * Math.log(kelvin / 100 - 10) - 305.0448;
+  } else {
+    r = 329.6987 * Math.pow(kelvin / 100 - 60, -0.1332);
+    g = 288.1222 * Math.pow(kelvin / 100 - 60, -0.0755);
+    b = 255;
+  }
+  return [Math.max(0,Math.min(255,Math.round(r))), Math.max(0,Math.min(255,Math.round(g))), Math.max(0,Math.min(255,Math.round(b)))];
+}
+
+function xyToRgb(x, y, bri = 254) {
+  // CIE 1931 XY to sRGB with brightness
+  const z = 1 - x - y;
+  const Y = bri / 254;
+  const X = (Y / y) * x;
+  const Z = (Y / y) * z;
+  let r = X * 1.6565 - Y * 0.3548 - Z * 0.2550;
+  let g = -X * 0.7072 + Y * 1.6554 + Z * 0.0361;
+  let b = X * 0.0518 - Y * 0.1213 + Z * 1.0114;
+  // Gamma correction
+  r = r <= 0.0031308 ? 12.92 * r : 1.0521 * Math.pow(r, 1/2.4) - 0.0521;
+  g = g <= 0.0031308 ? 12.92 * g : 1.0521 * Math.pow(g, 1/2.4) - 0.0521;
+  b = b <= 0.0031308 ? 12.92 * b : 1.0521 * Math.pow(b, 1/2.4) - 0.0521;
+  return [Math.max(0,Math.min(255,Math.round(r*255))), Math.max(0,Math.min(255,Math.round(g*255))), Math.max(0,Math.min(255,Math.round(b*255)))];
+}
+
+function lightColor(l) {
+  if (!l.state?.on) return '#1a1a2e';
+  const bri = l.state.bri || 254;
+  const mode = l.state.colormode;
+  let rgb;
+  if (mode === 'ct' && l.state.ct) {
+    rgb = ctToRgb(l.state.ct);
+  } else if (mode === 'hs' && l.state.hue != null) {
+    const h = l.state.hue / 65535 * 360;
+    const s = (l.state.sat || 0) / 254 * 100;
+    const lPct = bri / 254 * 50;
+    return `hsl(${h},${s}%,${lPct}%)`;
+  } else if (l.state.xy) {
+    rgb = xyToRgb(l.state.xy[0], l.state.xy[1], bri);
+  } else if (l.state.ct) {
+    rgb = ctToRgb(l.state.ct);
+  } else {
+    return '#fff';
+  }
+  return `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+}
+
+async function toggleLight(id) {
+  const l = state.lights[id];
+  const newOn = !l.state?.on;
+  await v1Put(`lights/${id}/state`, { on: newOn });
+  if (state.lights?.[id]?.state) {
+    state.lights[id].state.on = newOn;
+    updateLocalState({});
+  }
+}
+
+function editLight(id) {
+  const l = state.lights[id];
+  showDialog(`
+    <h2>Edit Light: ${l.name}</h2>
+    <div class="form-row"><label>Name</label><input id="dlg-name" value="${l.name || ''}"></div>
+    <div class="form-row"><label>Brightness (0-254)</label><input id="dlg-bri" type="number" min="0" max="254" value="${l.state?.bri || 0}"></div>
+    <div class="form-row"><label>Color Temperature (153-500)</label><input id="dlg-ct" type="number" min="153" max="500" value="${l.state?.ct || 366}"></div>
+    <div class="form-row"><label>Color (XY)</label>
+      <input id="dlg-x" type="number" step="0.0001" style="width:45%" value="${l.state?.xy?.[0] || 0.3}" placeholder="x">
+      <input id="dlg-y" type="number" step="0.0001" style="width:45%" value="${l.state?.xy?.[1] || 0.3}" placeholder="y">
+    </div>
+    <div class="actions">
+      <button class="btn" onclick="closeDialog()">Cancel</button>
+      <button class="btn primary" onclick="saveLight(${id})">Save</button>
+    </div>
+  `);
+}
+
+async function saveLight(id) {
+  const name = document.getElementById('dlg-name').value;
+  const bri = parseInt(document.getElementById('dlg-bri').value);
+  const ct = parseInt(document.getElementById('dlg-ct').value);
+  const x = parseFloat(document.getElementById('dlg-x').value);
+  const y = parseFloat(document.getElementById('dlg-y').value);
+  await v1Put(`lights/${id}`, { name });
+  await v1Put(`lights/${id}/state`, { bri, ct, xy: [x, y] });
+  closeDialog();
+  loadState();
+}
+
+// ─────────────────────────────────────────────────────────────
+// Groups (Rooms/Zones).
+// Rooms are rendered as root-level holons (no wrapper grouping).
+// Each room shows its lights (draggable, reorderable) and its scene grid.
+// Entertainment-type groups are filtered out — they appear in the Entertainment tab.
+// ─────────────────────────────────────────────────────────────
+// renderLeftPanel: room selector + selected room lights + global scene grid.
+// Used by the Overview's left panel.
+function renderLeftPanel() {
+  const groups = state.groups || {};
+  const lights = state.lights || {};
+  const realGroups = Object.entries(groups).filter(([_, g]) => g.type !== 'Entertainment');
+  if (!realGroups.length) return '<p class="muted">No rooms.</p>';
+
+  if (_selectedRoom === null || !groups[_selectedRoom]) {
+    _selectedRoom = realGroups[0][0];
+  }
+  const gid = _selectedRoom;
+  const g = groups[gid];
+  const orderedLights = getOrderedLights(gid, g);
+  const onCount = orderedLights.filter(lid => lights[lid]?.state?.on).length;
+  const cards = orderedLights.map(lid => lights[lid] ? renderLightCard(lid, lights[lid]) : '').join('');
+
+  return `${renderRoomSelector()}
+    ${renderRoomBriBar()}
+    <div class="holon" style="margin-top:8px">
+      <div class="holon-header">
+        <span class="name">${g.name}</span>
+        <span class="muted" style="font-size:10px">${onCount}/${orderedLights.length} on &middot; ${g.type === 'Entertainment' ? 'area' : 'room'}</span>
+        <div class="actions">
+          <button class="btn sm primary" style="min-width:40px" onclick="setGroup(${gid},{on:true})">On</button>
+          <button class="btn sm" style="min-width:40px" onclick="setGroup(${gid},{on:false})">Off</button>
+          <button class="btn sm" onclick="groupAction(${gid})">Control</button>
+          <button class="btn sm" onclick="editGroup(${gid})">Edit</button>
+          <button class="btn sm danger" onclick="deleteGroup(${gid})">Del</button>
+          <button class="btn sm" onclick="saveSceneDialog(${gid})">Save Scene</button>
+        </div>
+      </div>
+      <div class="holon-body">
+        <div class="light-grid" data-light-grid="${gid}">${cards}</div>
+      </div>
+    </div>
+    ${renderScenes()}`;
+}
+
+function groupAction(id) {
+  const g = state.groups[id];
+  showDialog(`
+    <h2>Control: ${g.name}</h2>
+    <div class="row" style="margin-bottom:12px">
+      <button class="btn primary" onclick="v1Put('groups/${id}/action',{on:true}).then(loadState)">On</button>
+      <button class="btn" onclick="v1Put('groups/${id}/action',{on:false}).then(loadState)">Off</button>
+    </div>
+    <div class="form-row"><label>Brightness (0-254)</label>
+      <input id="dlg-bri" type="range" min="0" max="254" value="${g.action?.bri||128}" oninput="document.getElementById('bri-val').textContent=this.value">
+      <span id="bri-val" class="muted">${g.action?.bri||128}</span>
+    </div>
+    <div class="form-row"><label>Color Temp (153-500)</label>
+      <input id="dlg-ct" type="range" min="153" max="500" value="${g.action?.ct||366}" oninput="document.getElementById('ct-val').textContent=this.value">
+      <span id="ct-val" class="muted">${g.action?.ct||366}</span>
+    </div>
+    <div class="actions">
+      <button class="btn" onclick="closeDialog()">Close</button>
+      <button class="btn primary" onclick="applyGroupAction(${id})">Apply</button>
+    </div>
+  `);
+}
+
+async function applyGroupAction(id) {
+  const bri = parseInt(document.getElementById('dlg-bri').value);
+  const ct = parseInt(document.getElementById('dlg-ct').value);
+  await v1Put(`groups/${id}/action`, { bri, ct, on: true });
+  closeDialog();
+  loadState();
+}
+
+function editGroup(id) {
+  const g = state.groups[id];
+  const allLights = Object.entries(state.lights || {}).map(([lid, l]) =>
+    `<label style="display:block;padding:3px 0"><input type="checkbox" value="${lid}" ${(g.lights||[]).includes(lid)?'checked':''}> ${l.name} (${lid})</label>`
+  ).join('');
+  showDialog(`
+    <h2>Edit Group: ${g.name}</h2>
+    <div class="form-row"><label>Name</label><input id="dlg-name" value="${g.name || ''}"></div>
+    <div class="form-row"><label>Lights</label><div style="max-height:200px;overflow:auto;border:1px solid var(--border);border-radius:6px;padding:8px">${allLights}</div></div>
+    <div class="actions">
+      <button class="btn" onclick="closeDialog()">Cancel</button>
+      <button class="btn primary" onclick="saveGroup(${id})">Save</button>
+    </div>
+  `);
+}
+
+async function saveGroup(id) {
+  const name = document.getElementById('dlg-name').value;
+  const lights = [...document.querySelectorAll('.dialog input[type=checkbox]:checked')].map(cb => cb.value);
+  await v1Put(`groups/${id}`, { name, lights });
+  closeDialog();
+  loadState();
+}
+
+function createGroup() {
+  const allLights = Object.entries(state.lights || {}).map(([lid, l]) =>
+    `<label style="display:block;padding:3px 0"><input type="checkbox" value="${lid}"> ${l.name} (${lid})</label>`
+  ).join('');
+  showDialog(`
+    <h2>Create Group</h2>
+    <div class="form-row"><label>Name</label><input id="dlg-name" placeholder="New Group"></div>
+    <div class="form-row"><label>Type</label><select id="dlg-type"><option value="Room">Room</option><option value="Zone">Zone</option><option value="LightGroup">LightGroup</option></select></div>
+    <div class="form-row"><label>Class</label><select id="dlg-class"><option>Living Room</option><option>Bedroom</option><option>Kitchen</option><option>Hallway</option><option>Other</option></select></div>
+    <div class="form-row"><label>Lights</label><div style="max-height:200px;overflow:auto;border:1px solid var(--border);border-radius:6px;padding:8px">${allLights}</div></div>
+    <div class="actions">
+      <button class="btn" onclick="closeDialog()">Cancel</button>
+      <button class="btn primary" onclick="doCreateGroup()">Create</button>
+    </div>
+  `);
+}
+
+async function doCreateGroup() {
+  const name = document.getElementById('dlg-name').value;
+  const type = document.getElementById('dlg-type').value;
+  const cls = document.getElementById('dlg-class').value;
+  const lights = [...document.querySelectorAll('.dialog input[type=checkbox]:checked')].map(cb => cb.value);
+  await v1Post('groups', { name, type, class: cls, lights });
+  closeDialog();
+  loadState();
+}
+
+async function deleteGroup(id) {
+  const g = state.groups[id];
+  if (!confirm(`Delete group "${g.name}" (id ${id})?`)) return;
+  await v1Delete(`groups/${id}`);
+  loadState();
+}
+
+// ─────────────────────────────────────────────────────────────
+// Scenes (standalone management — recall, save, delete).
+// These functions are used by the legacy sceneCardFull renderer and dialogs.
+// The per-room scene rendering uses sceneCardForRoom/sceneCardForPalette above.
+// ─────────────────────────────────────────────────────────────
+function sceneCardFull(id, s, rlSceneRefs) {
+  let owner = 'groupscene';
+  if (s.appdata) owner = s.appdata.app || 'appdata';
+  else if (rlSceneRefs.has(id)) owner = 'hidden/rl';
+  else if (s.type === 'Lightscene') owner = 'lightscene';
+  const ownerBadge = owner === 'hidden/rl' ? '<span class="badge amber">hidden</span>' :
+    owner !== 'groupscene' && owner !== 'lightscene' ? `<span class="badge blue">${owner}</span>` :
+    `<span class="badge gray">${owner}</span>`;
+  return `<div class="scene-card" onclick="recallScene('${id}')">
+    ${sceneColors(s)}
+    <span class="name" title="${s.name||'?'}">${s.name || '?'}</span>
+    <div class="meta">${ownerBadge}</div>
+    <div style="display:flex;gap:4px;margin-top:2px" onclick="event.stopPropagation()">
+      <button class="btn sm" onclick="recallScene('${id}')">Recall</button>
+      <button class="btn sm danger" onclick="deleteScene('${id}')">Delete</button>
+    </div>
+  </div>`;
+}
+
+async function recallScene(id) {
+  const s = state.scenes[id];
+  if (s.group) {
+    await v1Put(`groups/${s.group}/action`, { scene: id });
+  } else if (s.lights?.length) {
+    for (const lid of s.lights) {
+      const ls = s.lightstates?.[lid];
+      if (ls) await v1Put(`lights/${lid}/state`, ls);
+    }
+  }
+  // Optimistically apply scene lightstates locally
+  if (s.lightstates) {
+    for (const [lid, ls] of Object.entries(s.lightstates)) {
+      if (state.lights?.[lid]?.state) {
+        state.lights[lid].state.on = ls.on ?? true;
+        if (ls.bri != null) state.lights[lid].state.bri = ls.bri;
+        if (ls.xy) state.lights[lid].state.xy = ls.xy;
+        if (ls.ct) state.lights[lid].state.ct = ls.ct;
+        if (ls.hue != null) state.lights[lid].state.hue = ls.hue;
+        if (ls.sat != null) state.lights[lid].state.sat = ls.sat;
+      }
+    }
+    updateLocalState({});
+  }
+}
+
+function saveSceneDialog(gid) {
+  const g = state.groups?.[gid];
+  if (!g) return;
+  showDialog(`
+    <h2>Save Scene: ${g.name}</h2>
+    <p class="muted" style="margin-bottom:10px">Saves the current state of all lights in this group as a new scene on the bridge.</p>
+    <div class="form-row"><label>Scene Name</label><input id="dlg-scene-name" placeholder="e.g. My Custom Scene"></div>
+    <div class="actions">
+      <button class="btn" onclick="closeDialog()">Cancel</button>
+      <button class="btn primary" onclick="saveScene(${gid})">Save</button>
+    </div>
+  `);
+}
+
+async function saveScene(gid) {
+  const name = document.getElementById('dlg-scene-name').value.trim();
+  if (!name) return;
+  const g = state.groups?.[gid];
+  if (!g) return;
+  const lights = g.lights || [];
+  const lightstates = {};
+  for (const lid of lights) {
+    const l = state.lights?.[lid];
+    if (l?.state) {
+      const ls = { on: l.state.on };
+      if (l.state.bri != null) ls.bri = l.state.bri;
+      if (l.state.xy) ls.xy = l.state.xy;
+      if (l.state.ct != null) ls.ct = l.state.ct;
+      if (l.state.hue != null) ls.hue = l.state.hue;
+      if (l.state.sat != null) ls.sat = l.state.sat;
+      lightstates[lid] = ls;
+    }
+  }
+  const body = { name, type: 'GroupScene', group: gid, lights, lightstates };
+  const result = await v1Post('scenes', body);
+  closeDialog();
+  // Reload to get the new scene with its ID
+  loadState();
+}
+
+async function deleteScene(id) {
+  const s = state.scenes[id];
+  if (!confirm(`Delete scene "${s.name}" (id ${id})?`)) return;
+  await v1Delete(`scenes/${id}`);
+  loadState();
+}
+
+// ─────────────────────────────────────────────────────────────
+// Remotes / Button configuration.
+// Remotes (ZLLSwitch, ZGPSwitch, CLIPSwitch sensors) are rendered as grouped
+// holons. Each button is a card showing its events (initial_press, repeat,
+// short_release, long_release, long_press) with associated rules and action
+// descriptions visible inline. Rules are matched by checking conditions that
+// reference the sensor's buttonevent address.
+//
+// Hue button event codes: the last digit is the event type (0-4), and the
+// thousands digit is the button number (e.g. 1002 = button 1, short_release).
+// ─────────────────────────────────────────────────────────────
+const BUTTON_NAMES = { 1: 'On/Off', 2: 'Dim Up', 3: 'Dim Down', 4: 'Hue/Color' };
+const EVENT_NAMES = { 0: 'initial_press', 1: 'repeat', 2: 'short_release', 3: 'long_release', 4: 'long_press' };
+
+function getRemoteRules(sensorId) {
+  return Object.entries(state.rules || {})
+    .filter(([_, r]) => r.conditions?.some(c => c.address?.includes(`/sensors/${sensorId}/`)))
+    .map(([rid, r]) => ({ id: rid, ...r }));
+}
+
+// detectButtonBehavior: examines existing bridge rules for a given sensor+event code
+// and detects what they do: cycle (counter-based scene cycling), multi-scene
+// (multiple scene recalls without counter — incomplete cycle), toggle (on/off),
+// or single-scene. Returns { type, sceneIds?, groupId?, counterSensorId? } or null.
+function detectButtonBehavior(sensorId, eventCode, rules) {
+  const evRules = rules.filter(r => {
+    const bc = r.conditions.find(c => c.address?.includes('/buttonevent'));
+    return bc && bc.value === String(eventCode);
+  });
+  if (!evRules.length) return null;
+
+  // Check for counter-based cycle: rules with status eq N conditions and scene actions
+  const cycleRules = evRules.filter(r =>
+    r.conditions.some(c => c.operator === 'eq' && c.address?.includes('/state/status'))
+  );
+  if (cycleRules.length >= 2) {
+    const sceneIds = [];
+    let groupId = null;
+    let counterSensorId = null;
+    for (const r of cycleRules) {
+      const cc = r.conditions.find(c => c.operator === 'eq' && c.address?.includes('/state/status'));
+      if (cc) {
+        const m = cc.address?.match(/sensors\/(\d+)/);
+        if (m) counterSensorId = m[1];
+      }
+      const sa = r.actions?.find(a => a.body?.scene);
+      if (sa) {
+        if (!sceneIds.includes(sa.body.scene)) sceneIds.push(sa.body.scene);
+        const gm = sa.address?.match(/groups\/(\d+)/);
+        if (gm) groupId = gm[1];
+      }
+    }
+    if (sceneIds.length >= 2) return { type: 'cycle', sceneIds, groupId, counterSensorId };
+  }
+
+  // Check for multiple scene recalls without counter — treat as unconfigured
+  // (falls through to "other" with convert button)
+  const sceneActions = evRules
+    .map(r => r.actions?.find(a => a.body?.scene))
+    .filter(a => a);
+
+  // Check for toggle (on/off actions on a group)
+  const toggleActions = evRules.filter(r =>
+    r.actions?.some(a => a.body?.on !== undefined && !a.body?.scene)
+  );
+  if (toggleActions.length >= 2) {
+    const groupIds = new Set();
+    for (const r of toggleActions) {
+      const ga = r.actions.find(a => a.body?.on !== undefined);
+      const gm = ga?.address?.match(/groups\/(\d+)/);
+      if (gm) groupIds.add(gm[1]);
+    }
+    if (groupIds.size > 0) return { type: 'toggle', groupIds: [...groupIds] };
+  }
+
+  // Single scene recall
+  if (sceneActions.length === 1) {
+    const a = sceneActions[0];
+    const gm = a.address?.match(/groups\/(\d+)/);
+    return { type: 'scene', sceneId: a.body.scene, groupId: gm?.[1] };
+  }
+
+  return { type: 'other', ruleCount: evRules.length };
+}
+
+function describeAction(action, groups, lights, sensors, scenes) {
+  const addr = action.address;
+  const body = action.body;
+  if (addr.includes('/groups/') && addr.includes('/action')) {
+    const gid = addr.match(/groups\/(\d+)/)?.[1];
+    const gname = groups[gid]?.name || gid;
+    if (body.scene) {
+      const sname = scenes[body.scene]?.name || body.scene;
+      return `Group ${gname}: scene "${sname}"`;
+    }
+    const parts = [];
+    if ('on' in body) parts.push(body.on ? 'on' : 'off');
+    if ('bri' in body) parts.push(`bri=${body.bri}`);
+    if ('bri_inc' in body) parts.push(`bri${body.bri_inc>0?'+':''}${body.bri_inc}`);
+    if ('ct' in body) parts.push(`ct=${body.ct}`);
+    if ('xy' in body) parts.push(`xy=[${body.xy.map(v=>v.toFixed(3)).join(',')}]`);
+    if ('hue' in body) parts.push(`hue=${body.hue}`);
+    if ('sat' in body) parts.push(`sat=${body.sat}`);
+    if ('transitiontime' in body) parts.push(`tt=${body.transitiontime}`);
+    return `Group ${gname}: ${parts.join(', ')}`;
+  }
+  if (addr.includes('/lights/') && addr.includes('/state')) {
+    const lid = addr.match(/lights\/(\d+)/)?.[1];
+    const lname = lights[lid]?.name || lid;
+    return `Light ${lname}: ${JSON.stringify(body)}`;
+  }
+  if (addr.includes('/sensors/') && addr.includes('/state')) {
+    const sid = addr.match(/sensors\/(\d+)/)?.[1];
+    const sname = sensors[sid]?.name || sid;
+    return `Sensor ${sname}: ${JSON.stringify(body)}`;
+  }
+  return `${action.method} ${addr} ${JSON.stringify(body)}`;
+}
+
+// renderRemoteAccordion: accordion-style remote list for the right panel.
+// Each remote is a summary header that expands inline to show its buttons.
+// Any number of remotes can be expanded at once; the first expands by default.
+function renderRemoteAccordion() {
+  const sensors = state.sensors || {};
+  const remotes = Object.entries(sensors).filter(([_, s]) =>
+    s.type === 'ZLLSwitch' || s.type === 'ZGPSwitch' || s.type === 'CLIPSwitch'
+  );
+  if (!remotes.length) return '<p class="muted">No remotes found.</p>';
+  if (_expandedRemotes === null) _expandedRemotes = new Set([remotes[0][0]]);
+
+  return `<div class="remote-accordion">${remotes.map(([id, s]) => {
+    const selected = _expandedRemotes.has(String(id));
+    const battery = s.config?.battery;
+    const batteryStr = battery != null ? `${battery}%` : '';
+    const inputs = s.capabilities?.inputs || [];
+    const configured = inputs.filter((_, i) => {
+      const btnNum = i + 1;
+      if (getButtonConfig(id, btnNum)) return true;
+      return [0,1,2,3,4].some(et => getButtonConfig(id, btnNum, btnNum * 1000 + et));
+    }).length;
+    const batteryBadge = battery != null ?
+      (battery > 50 ? '<span class="badge green">' : battery > 15 ? '<span class="badge amber">' : '<span class="badge red">') + `${battery}%</span>` : '';
+
+    let bodyHtml = '';
+    if (selected) {
+      const rules = getRemoteRules(id);
+      const scenes = state.scenes || {};
+      const buttons = inputs.map((input, i) => {
+        const btnNum = i + 1;
+        const btnName = BUTTON_NAMES[btnNum] || `Button ${btnNum}`;
+        const cfg = getButtonConfig(id, btnNum);
+        const cfgBadge = cfg ? `<span class="btn-cfg-badge">${cfg.mode}</span>` : '';
+        const events = input.events || [];
+
+        // Build a clean event → scene association table
+        // Always show all event types with a swatch slot next to each
+        const eventRows = [];
+        const ALL_EVENT_TYPES = [0, 1, 2, 3, 4]; // initial_press, repeat, short_release, long_release, long_press
+        const evCfgMap = {}; // per-event-type local configs, collected in the else branch below
+
+        if (cfg?.mode === 'cycle' && cfg.sceneIds?.length) {
+          // Local cycle config: show each press count with its scene inline
+          cfg.sceneIds.forEach((sid, idx) => {
+            const mc = miniSceneCard(sid);
+            eventRows.push(`<div class="event-row btn-drop-zone" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${cfg.eventCode || (btnNum * 1000 + SHORT_RELEASE)}" data-cycle-idx="${idx}">
+              <span class="dot on"></span>
+              <span class="ev-label">${idx + 1}x</span>
+              ${mc || `<span class="pill">${scenes[sid]?.name || sid}</span>`}
+            </div>`);
+          });
+          eventRows.push(`<div class="event-row btn-drop-zone" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${cfg.eventCode || (btnNum * 1000 + SHORT_RELEASE)}" data-cycle-idx="${cfg.sceneIds.length}">
+            <span class="dot off"></span>
+            <span class="ev-label muted">${cfg.sceneIds.length + 1}x press</span>
+            <span class="drop-hint" style="padding:0">Drag scene here</span>
+          </div>`);
+        } else {
+          // Show each native event with its detected behavior
+          const hasCycle = events.some(ev => {
+            const beh = detectButtonBehavior(id, ev.buttonevent, rules);
+            return beh?.type === 'cycle';
+          });
+
+          // Build a map of event code → behavior for all event types
+          // Checks both bridge rules and per-event-type local configs
+          const evBehaviorMap = {};
+          ALL_EVENT_TYPES.forEach(evType => {
+            const evCode = btnNum * 1000 + evType;
+            const evCfg = getButtonConfig(id, btnNum, evCode);
+            if (evCfg) {
+              evCfgMap[evCode] = evCfg;
+              // Convert local config to behavior-like object for rendering
+              if (evCfg.mode === 'scene') {
+                evBehaviorMap[evCode] = { type: 'scene', sceneId: evCfg.sceneId, groupId: evCfg.groupId };
+              } else if (evCfg.mode === 'cycle') {
+                evBehaviorMap[evCode] = { type: 'cycle', sceneIds: evCfg.sceneIds, groupId: evCfg.groupId, counterSensorId: evCfg.counterSensorId };
+              } else if (evCfg.mode === 'toggle') {
+                evBehaviorMap[evCode] = { type: 'toggle', groupIds: [evCfg.groupId] };
+              }
+            } else if (!cfg) {
+              const behavior = detectButtonBehavior(id, evCode, rules);
+              if (behavior) evBehaviorMap[evCode] = behavior;
+            }
+          });
+
+          // Show all event types for this button
+          ALL_EVENT_TYPES.forEach(evType => {
+            const evCode = btnNum * 1000 + evType;
+            const evLabel = EVENT_NAMES[evType] || `event ${evType}`;
+            const ev = events.find(e => e.buttonevent === evCode);
+            if (!ev && !hasCycle) {
+              // Event not reported by this remote — skip unless we have rules or local config for it
+              const evRules = rules.filter(r => {
+                const bc = r.conditions.find(c => c.address?.includes('/buttonevent'));
+                return bc && bc.value === String(evCode);
+              });
+              if (!evRules.length && !cfg && !evCfgMap[evCode]) return;
+            }
+            if (hasCycle && evType === 0) return; // initial_press hidden for cycle mode
+
+            const evRules = rules.filter(r => {
+              const bc = r.conditions.find(c => c.address?.includes('/buttonevent'));
+              return bc && bc.value === String(evCode);
+            });
+            const hasRules = evRules.length > 0;
+            const behavior = evBehaviorMap[evCode];
+
+            if (behavior?.type === 'cycle') {
+              behavior.sceneIds.forEach((sid, idx) => {
+                const mc = miniSceneCard(sid);
+                eventRows.push(`<div class="event-row btn-drop-zone" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}" data-cycle-idx="${idx}">
+                  <span class="dot on"></span>
+                  <span class="ev-label">${evLabel} &middot; ${idx + 1}x</span>
+                  ${mc || `<span class="pill">${scenes[sid]?.name || sid}</span>`}
+                </div>`);
+              });
+              eventRows.push(`<div class="event-row btn-drop-zone" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}" data-cycle-idx="${behavior.sceneIds.length}">
+                <span class="dot off"></span>
+                <span class="ev-label muted">${evLabel} &middot; ${behavior.sceneIds.length + 1}x</span>
+                <span class="drop-hint" style="padding:0">Drag scene here</span>
+              </div>`);
+            } else if (behavior?.type === 'scene') {
+              const mc = miniSceneCard(behavior.sceneId);
+              eventRows.push(`<div class="event-row btn-drop-zone" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}" data-cycle-idx="1">
+                <span class="dot on"></span>
+                <span class="ev-label">${evLabel}</span>
+                ${mc || `<span class="pill">${scenes[behavior.sceneId]?.name || behavior.sceneId}</span>`}
+                <span class="drop-hint" style="padding:0;margin-left:auto">Drag to cycle</span>
+              </div>`);
+            } else if (behavior?.type === 'toggle') {
+              const gnames = behavior.groupIds.map(gid => state.groups?.[gid]?.name || gid);
+              eventRows.push(`<div class="event-row btn-drop-zone" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}">
+                <span class="dot on"></span>
+                <span class="ev-label">${evLabel}</span>
+                <span class="ev-swatch empty"></span>
+                <span class="pill">toggle ${gnames.join(', ')}</span>
+              </div>`);
+            } else if (cfg?.mode === 'scene' && evType === SHORT_RELEASE) {
+              const mc = miniSceneCard(cfg.sceneId);
+              eventRows.push(`<div class="event-row btn-drop-zone" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}" data-cycle-idx="1">
+                <span class="dot on"></span>
+                <span class="ev-label">${evLabel}</span>
+                ${mc || `<span class="pill">${state.scenes?.[cfg.sceneId]?.name || cfg.sceneId}</span>`}
+                <span class="drop-hint" style="padding:0;margin-left:auto">Drag to cycle</span>
+              </div>`);
+            } else if (cfg?.mode === 'toggle' && evType === SHORT_RELEASE) {
+              const gname = state.groups?.[cfg.groupId]?.name || cfg.groupId;
+              eventRows.push(`<div class="event-row btn-drop-zone" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}">
+                <span class="dot on"></span>
+                <span class="ev-label">${evLabel}</span>
+                <span class="ev-swatch empty"></span>
+                <span class="pill">toggle ${gname}</span>
+              </div>`);
+            } else if (hasRules) {
+              const ruleSceneIds = evRules.map(r => r.actions?.find(a => a.body?.scene)?.body?.scene).filter(Boolean);
+              const uniqueSceneIds = [...new Set(ruleSceneIds)];
+              const acts = evRules.map(r => describeAction(r.actions?.[0] || {}, state.groups||{}, state.lights||{}, state.sensors||{}, state.scenes||{})).join('; ');
+              if (uniqueSceneIds.length === 1) {
+                const mc = miniSceneCard(uniqueSceneIds[0]);
+                eventRows.push(`<div class="event-row btn-drop-zone" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}" data-cycle-idx="1">
+                  <span class="dot on"></span>
+                  <span class="ev-label">${evLabel}</span>
+                  ${mc || `<span class="pill">${scenes[uniqueSceneIds[0]]?.name || uniqueSceneIds[0]}</span>`}
+                  <span class="drop-hint" style="padding:0;margin-left:auto">Drag to cycle</span>
+                </div>`);
+              } else if (uniqueSceneIds.length > 1) {
+                const swatches = uniqueSceneIds.map(sid => miniSceneCard(sid)).join('');
+                eventRows.push(`<div class="event-row btn-drop-zone" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}">
+                  <span class="dot on"></span>
+                  <span class="ev-label">${evLabel}</span>
+                  <span class="ev-swatch-row">${swatches}</span>
+                  <span class="drop-hint" style="padding:0;margin-left:auto">Drag to cycle</span>
+                </div>`);
+              } else {
+                eventRows.push(`<div class="event-row btn-drop-zone" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}">
+                  <span class="dot on"></span>
+                  <span class="ev-label">${evLabel}</span>
+                  <span class="ev-swatch empty"></span>
+                  <span class="pill" title="${acts}">${evRules.length} rules</span>
+                </div>`);
+              }
+            } else {
+              eventRows.push(`<div class="event-row btn-drop-zone" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}">
+                <span class="dot off"></span>
+                <span class="ev-label muted">${evLabel}</span>
+                <span class="ev-swatch empty"></span>
+                <span class="drop-hint" style="padding:0">Drag scene here</span>
+              </div>`);
+            }
+          });
+        }
+
+        // Build bridge rules detail for this button
+        const btnRules = rules.filter(r => {
+          const bc = r.conditions.find(c => c.address?.includes('/buttonevent'));
+          if (!bc) return false;
+          const evCode = parseInt(bc.value);
+          return Math.floor(evCode / 1000) === btnNum;
+        });
+        const rulesDetailHtml = btnRules.length ? btnRules.map(r => {
+          const acts = (r.actions || []).map(a =>
+            describeAction(a, state.groups||{}, state.lights||{}, state.sensors||{}, state.scenes||{})
+          ).join('; ');
+          const conds = (r.conditions || []).map(c => {
+            if (c.address?.includes('/buttonevent')) return `button=${c.value}`;
+            if (c.address?.includes('/status')) return `status ${c.operator} ${c.value||''}`;
+            if (c.operator === 'dx') return `${c.address} changed`;
+            if (c.operator === 'ddx') return `${c.address} delayed ${c.value}`;
+            return `${c.address} ${c.operator} ${c.value||''}`;
+          }).join(' AND ');
+          return `<div class="rule-item" style="font-size:10px;padding:3px 6px;border-bottom:1px solid var(--border)">
+            <span class="muted">Rule ${r.id}</span>
+            <span class="badge ${r.status==='enabled'?'green':'red'}" style="font-size:8px">${r.status}</span>
+            <div class="muted" style="font-size:9px">IF ${conds}</div>
+            <div style="font-size:9px">THEN ${acts}</div>
+          </div>`;
+        }).join('') : '<p class="muted" style="font-size:10px;padding:4px">No bridge rules</p>';
+
+        // Collect all per-event-type local configs for this button
+        const allEvCfgs = ALL_EVENT_TYPES.map(et => {
+          const evCode = btnNum * 1000 + et;
+          const c = evCfgMap[evCode];
+          return c ? { evCode, cfg: c } : null;
+        }).filter(Boolean);
+        const hasAnyCfg = cfg || allEvCfgs.length > 0;
+
+        const cfgDetailHtml = hasAnyCfg ? `<div style="font-size:9px;font-family:monospace;padding:4px 6px;background:var(--bg);border:1px solid var(--border);border-radius:3px;white-space:pre-wrap;word-break:break-all">${JSON.stringify(cfg || Object.fromEntries(allEvCfgs.map(c => [EVENT_NAMES[c.evCode % 10] || c.evCode, c.cfg])), null, 2)}</div>` : '<p class="muted" style="font-size:10px;padding:4px">No local config</p>';
+
+        return `<div class="btn-cell btn-drop-zone" data-remote-id="${id}" data-btn-num="${btnNum}">
+          <div class="btn-header">
+            <span class="btn-name">${btnName}</span>
+            ${cfgBadge}
+            ${allEvCfgs.map(c => `<span class="btn-cfg-badge" title="${EVENT_NAMES[c.evCode % 10] || c.evCode}">${c.cfg.mode}:${EVENT_NAMES[c.evCode % 10] || c.evCode}<span class="cfg-clear" onclick="event.stopPropagation();clearButtonConfig('${id}', ${btnNum}, ${c.evCode})" title="Clear">&times;</span></span>`).join('')}
+            ${!hasAnyCfg && eventRows.length === 0 ? '<span class="btn-drop-hint">drag scene here</span>' : ''}
+            <button class="btn sm" onclick="configureButton('${id}', ${btnNum})">Config</button>
+            ${cfg ? `<button class="btn sm danger" onclick="clearButtonConfig('${id}', ${btnNum})">Clear</button>` : ''}
+          </div>
+          <div class="btn-events">${eventRows.join('')}</div>
+          <div class="btn-config-toggle" onclick="this.classList.toggle('open'); this.nextElementSibling.classList.toggle('open')">Config &amp; Rules (${btnRules.length} rules)</div>
+          <div class="btn-config-detail">
+            <div class="muted" style="font-size:9px;margin-bottom:2px">Local Config:</div>
+            ${cfgDetailHtml}
+            <div class="muted" style="font-size:9px;margin:4px 0 2px">Bridge Rules:</div>
+            <div class="rule-list">${rulesDetailHtml}</div>
+          </div>
+        </div>`;
+      }).join('');
+
+      bodyHtml = `<div class="holon-body">
+        <div class="remote-grid">${buttons}</div>
+      </div>`;
+    }
+
+    return `<div class="holon remote-accordion-item${selected ? ' expanded' : ''}" id="remote-${id}">
+      <div class="holon-header" onclick="selectRemote('${id}')" style="cursor:pointer">
+        <svg class="chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" style="transition:transform 0.15s;${selected ? 'transform:rotate(90deg);' : ''}"><path d="M4 2 L8 6 L4 10"/></svg>
+        <span class="name">${s.name}</span>
+        <span class="muted" style="font-size:10px">${inputs.length} btns${configured ? `, ${configured} cfg` : ''}</span>
+        ${batteryBadge}
+        ${!s.config?.reachable ? '<span class="badge red">unreachable</span>' : ''}
+      </div>
+      ${bodyHtml}
+    </div>`;
+  }).join('')}</div>`;
+}
+
+function selectRemote(id) {
+  if (_expandedRemotes === null) _expandedRemotes = new Set();
+  if (_expandedRemotes.has(id)) _expandedRemotes.delete(id);
+  else _expandedRemotes.add(id);
+  saveExpandedRemotes();
+  renderTab();
+}
+
+// dropSceneOnLight: applies a scene's lightstate for a single light.
+// Finds the lightstate entry for that light in the scene and sends it directly.
+async function dropSceneOnLight(lightId, sceneId) {
+  if (sceneId.startsWith('_seq_')) {
+    const seq = getSequence(sceneId);
+    if (!seq || !seq.sceneIds?.length) return;
+    // Apply first scene in sequence to this light
+    await dropSceneOnLight(lightId, seq.sceneIds[0]);
+    return;
+  }
+  const s = state.scenes?.[sceneId];
+  if (!s) return;
+  const ls = s.lightstates?.[lightId];
+  if (!ls) {
+    // No lightstate for this specific light — try recalling the whole scene
+    // to its group as a fallback
+    if (s.group) {
+      await v1Put(`groups/${s.group}/action`, { scene: sceneId });
+    }
+    loadState();
+    return;
+  }
+  const body = {};
+  if (ls.on !== undefined) body.on = ls.on;
+  if (ls.bri !== undefined) body.bri = ls.bri;
+  if (ls.xy) body.xy = ls.xy;
+  if (ls.ct) body.ct = ls.ct;
+  if (ls.hue != null) body.hue = ls.hue;
+  if (ls.sat != null) body.sat = ls.sat;
+  await v1Put(`lights/${lightId}/state`, body);
+  if (state.lights?.[lightId]?.state) Object.assign(state.lights[lightId].state, body);
+  loadState();
+}
+
+// dropSceneOnRoom: recalls a scene to a room/group.
+// For bridge scenes with a matching group, uses the scene recall API.
+// For palette scenes, applies palette colors to the room's lights.
+async function dropSceneOnRoom(gid, sceneId) {
+  if (sceneId.startsWith('_seq_')) {
+    await applySequence(sceneId, gid);
+    return;
+  }
+  const s = state.scenes?.[sceneId];
+  if (!s) return;
+  if (sceneId.startsWith('_pal_')) {
+    await applyPalette(sceneId, gid);
+    return;
+  }
+  // For builtin scenes, find the variant for this room
+  if (BUILTIN_SCENES.has(s.name) && String(s.group) !== String(gid)) {
+    const roomSceneId = builtinSceneForRoom(s.name, gid);
+    if (roomSceneId) {
+      await recallSceneToRoom(roomSceneId, gid);
+      return;
+    }
+  }
+  await recallSceneToRoom(sceneId, gid);
+}
+
+// dropSceneOnCycleStep: called when a scene is dropped onto a specific cycle step row.
+// Inserts the scene at the given position in the cycle, or appends if at the end.
+async function dropSceneOnCycleStep(remoteId, btnNum, sceneId, cycleIdx, eventCode) {
+  const evCode = eventCode != null ? eventCode : btnNum * 1000 + SHORT_RELEASE;
+  const s = state.sensors[remoteId];
+  const btnName = BUTTON_NAMES[btnNum] || `Button ${btnNum}`;
+  const evLabel = EVENT_NAMES[evCode % 10] || `event ${evCode % 10}`;
+
+  // If a sequence was dropped, insert all its scenes at the given position
+  if (sceneId.startsWith('_seq_')) {
+    const seq = getSequence(sceneId);
+    if (!seq || !seq.sceneIds?.length) return;
+    const existing = getButtonConfig(remoteId, btnNum, evCode);
+    if (existing?.mode === 'cycle' && existing.sceneIds) {
+      // Insert all sequence scenes at the cycle position
+      const newIds = [...existing.sceneIds];
+      newIds.splice(cycleIdx, 0, ...seq.sceneIds.filter(id => !newIds.includes(id)));
+      const groupId = existing.groupId || _selectedRoom;
+      await cleanupButtonConfig(remoteId, btnNum, evCode);
+      const config = await saveButtonCycle(remoteId, btnNum, evCode, groupId, newIds, s, `${btnName} ${evLabel}`);
+      if (config) saveButtonConfigLocal(remoteId, btnNum, config, evCode);
+      loadState();
+      return;
+    }
+    // No existing cycle — assign the whole sequence as a new cycle
+    await dropSceneOnButton(remoteId, btnNum, sceneId, evCode);
+    return;
+  }
+
+  const existing = getButtonConfig(remoteId, btnNum, evCode);
+
+  if (existing?.mode === 'cycle' && existing.sceneIds) {
+    if (existing.sceneIds.includes(sceneId)) return;
+    // Insert at specific position or append
+    if (cycleIdx >= existing.sceneIds.length) {
+      existing.sceneIds.push(sceneId);
+    } else {
+      existing.sceneIds.splice(cycleIdx, 0, sceneId);
+    }
+    const groupId = existing.groupId || _selectedRoom;
+    await cleanupButtonConfig(remoteId, btnNum, evCode);
+    const config = await saveButtonCycle(remoteId, btnNum, evCode, groupId, existing.sceneIds, s, `${btnName} ${evLabel}`);
+    if (config) saveButtonConfigLocal(remoteId, btnNum, config, evCode);
+  } else {
+    // No existing cycle config — fall through to normal drop
+    await dropSceneOnButton(remoteId, btnNum, sceneId, evCode);
+    return;
+  }
+  loadState();
+}
+
+// convertToCycle: deletes existing bridge rules for a button event so the button
+// is cleared and ready for scene drag-drop to build a proper cycle.
+async function convertToCycle(remoteId, btnNum, eventCode) {
+  const s = state.sensors[remoteId];
+  const btnName = BUTTON_NAMES[btnNum] || `Button ${btnNum}`;
+  const rules = getRemoteRules(remoteId);
+  const evRules = rules.filter(r => {
+    const bc = r.conditions.find(c => c.address?.includes('/buttonevent'));
+    return bc && bc.value === String(eventCode);
+  });
+  if (!evRules.length) return;
+  const confirmMsg = `Delete ${evRules.length} existing rule(s) on ${s.name} ${btnName} (${EVENT_NAMES[eventCode % 10] || 'event'}) so scenes can be dragged in to build a cycle?`;
+  if (!confirm(confirmMsg)) return;
+  for (const r of evRules) {
+    try { await v1Delete(`rules/${r.id}`); } catch (e) { console.warn(`Failed to delete rule ${r.id}:`, e); }
+  }
+  // Also clean up any counter sensor that was part of these rules
+  const behavior = detectButtonBehavior(remoteId, eventCode, rules);
+  if (behavior?.counterSensorId) {
+    try { await v1Delete(`sensors/${behavior.counterSensorId}`); } catch (e) { console.warn(`Failed to delete counter sensor ${behavior.counterSensorId}:`, e); }
+  }
+  // Clear any local config for this event
+  localStorage.removeItem(btnCfgKey(remoteId, btnNum, eventCode));
+  await loadState();
+}
+
+// dropSceneOnButton: called when a scene card is dragged onto a remote button event.
+// First drop sets scene mode; subsequent drops convert to cycle mode.
+// eventCode specifies which press type (e.g. 1002=short_release, 4000=initial_press).
+async function dropSceneOnButton(remoteId, btnNum, sceneId, eventCode) {
+  const evCode = eventCode != null ? eventCode : btnNum * 1000 + SHORT_RELEASE;
+  const existing = getButtonConfig(remoteId, btnNum, evCode);
+  const s = state.sensors[remoteId];
+  const btnName = BUTTON_NAMES[btnNum] || `Button ${btnNum}`;
+  const evLabel = EVENT_NAMES[evCode % 10] || `event ${evCode % 10}`;
+
+  // If a sequence was dropped, assign the entire cycle at once
+  if (sceneId.startsWith('_seq_')) {
+    const seq = getSequence(sceneId);
+    if (!seq || !seq.sceneIds?.length) return;
+    const groupId = _selectedRoom;
+    await cleanupButtonConfig(remoteId, btnNum, evCode);
+    const config = await saveButtonCycle(remoteId, btnNum, evCode, groupId, seq.sceneIds, s, `${btnName} ${evLabel}`);
+    if (config) saveButtonConfigLocal(remoteId, btnNum, config, evCode);
+    loadState();
+    return;
+  }
+
+  const sceneName = state.scenes?.[sceneId]?.name || sceneId;
+
+  if (!existing || existing.mode === 'toggle') {
+    // First drop: set to scene mode
+    await cleanupButtonConfig(remoteId, btnNum, evCode);
+    const config = await saveButtonScene(remoteId, btnNum, evCode, sceneId, s, `${btnName} ${evLabel}`);
+    if (config) saveButtonConfigLocal(remoteId, btnNum, config, evCode);
+  } else if (existing.mode === 'scene') {
+    // Second drop on a scene-mode event: convert to cycle mode
+    if (existing.sceneId === sceneId) return; // same scene, no-op
+    const groupId = state.scenes?.[existing.sceneId]?.group || state.scenes?.[sceneId]?.group || _selectedRoom;
+    const sceneIds = [existing.sceneId, sceneId];
+    await cleanupButtonConfig(remoteId, btnNum, evCode);
+    const config = await saveButtonCycle(remoteId, btnNum, evCode, groupId, sceneIds, s, `${btnName} ${evLabel}`);
+    if (config) saveButtonConfigLocal(remoteId, btnNum, config, evCode);
+  } else if (existing.mode === 'cycle') {
+    // Additional drop on a cycle-mode event: append scene
+    if (existing.sceneIds?.includes(sceneId)) return; // already in cycle
+    existing.sceneIds = existing.sceneIds || [];
+    existing.sceneIds.push(sceneId);
+    const groupId = existing.groupId || _selectedRoom;
+    await cleanupButtonConfig(remoteId, btnNum, evCode);
+    const config = await saveButtonCycle(remoteId, btnNum, evCode, groupId, existing.sceneIds, s, `${btnName} ${evLabel}`);
+    if (config) saveButtonConfigLocal(remoteId, btnNum, config, evCode);
+  }
+  loadState();
+}
+
+function renderRemotes() {
+  const sensors = state.sensors || {};
+  const remotes = Object.entries(sensors).filter(([_, s]) =>
+    s.type === 'ZLLSwitch' || s.type === 'ZGPSwitch' || s.type === 'CLIPSwitch'
+  );
+  if (!remotes.length) return '<div class="card"><p class="muted">No remotes/switches found.</p></div>';
+  return remotes.map(([id, s]) => renderRemote(id, s)).join('');
+}
+
+function renderRemote(id, s) {
+  const rules = getRemoteRules(id);
+  const inputs = s.capabilities?.inputs || [];
+  const battery = s.config?.battery;
+  const batteryBadge = battery != null ?
+    (battery > 50 ? '<span class="badge green">' : battery > 15 ? '<span class="badge amber">' : '<span class="badge red">') + `${battery}%</span>` : '';
+  const lastEvent = s.state?.buttonevent;
+  const lastUpdated = s.state?.lastupdated;
+
+  // Build button cards with events and actions
+  const buttons = inputs.map((input, i) => {
+    const btnNum = i + 1;
+    const btnName = BUTTON_NAMES[btnNum] || `Button ${btnNum}`;
+    const events = input.events || [];
+    const cfg = getButtonConfig(id, btnNum);
+    const cfgSummary = cfg ? configSummaryHtml(cfg) : '';
+    const cfgBadge = cfg ? `<span class="btn-cfg-badge">${cfg.mode}</span>` : '';
+
+    // Count total rules across all events for this button
+    const totalRules = events.reduce((sum, ev) => {
+      const evCode = ev.buttonevent;
+      const evRules = rules.filter(r => {
+        const bc = r.conditions.find(c => c.address?.includes('/buttonevent'));
+        return bc && bc.value === String(evCode);
+      });
+      return sum + evRules.length;
+    }, 0);
+
+    // Build collapsible event details
+    const eventDetails = events.map(ev => {
+      const evCode = ev.buttonevent;
+      const evType = ev.eventtype;
+      const evRules = rules.filter(r => {
+        const bc = r.conditions.find(c => c.address?.includes('/buttonevent'));
+        return bc && bc.value === String(evCode);
+      });
+      const hasRules = evRules.length > 0;
+      const dotClass = hasRules ? 'on' : 'off';
+      const ruleCount = evRules.length;
+      const actionDescs = evRules.flatMap(r => (r.actions||[]).map(a =>
+        describeAction(a, state.groups||{}, state.lights||{}, state.sensors||{}, state.scenes||{})
+      ));
+      const actionHtml = actionDescs.length ? actionDescs.map(d =>
+        `<div style="font-size:10px;color:var(--text-dim);margin-top:2px;padding-left:10px;border-left:1px solid var(--border)">${d}</div>`
+      ).join('') : '';
+      return `<div class="event-row" onclick="showButtonRules(${id}, ${evCode})" style="cursor:pointer">
+        <span class="dot ${dotClass}"></span>
+        <span>${EVENT_NAMES[ev.buttonevent % 10] || evType}</span>
+        <span class="muted mono" style="font-size:9px">${evCode}</span>
+        ${ruleCount ? `<span class="pill">${ruleCount}</span>` : ''}
+        ${actionHtml}
+      </div>`;
+    }).join('');
+
+    const eventSummary = totalRules > 0
+      ? `<span class="event-toggle" onclick="this.classList.toggle('open'); this.nextElementSibling.classList.toggle('open')">Events (${events.length}, ${totalRules} rules)</span>`
+      : `<span class="muted" style="font-size:10px">Events (${events.length}, no rules)</span>`;
+
+    return `<div class="btn-cell">
+      <div class="btn-header">
+        <span class="btn-name">${btnName}</span>
+        ${cfgBadge}
+      </div>
+      ${cfgSummary}
+      <div class="btn-events">
+        ${eventSummary}
+        <div class="event-detail">${eventDetails}</div>
+      </div>
+      <div class="btn-actions">
+        <button class="btn sm configure-btn" onclick="configureButton(${id}, ${btnNum})">${cfg ? 'Reconfigure' : 'Configure'}</button>
+        ${cfg ? `<button class="btn sm danger configure-btn" onclick="clearButtonConfig(${id}, ${btnNum})">Clear</button>` : ''}
+      </div>
+    </div>`;
+  }).join('');
+
+  // Rules list
+  const rulesHtml = rules.map(r => {
+    const actions = (r.actions || []).map(a =>
+      describeAction(a, state.groups||{}, state.lights||{}, state.sensors||{}, state.scenes||{})
+    ).join('<br>');
+    const conditions = (r.conditions || []).map(c => {
+      let desc = c.address;
+      if (c.address?.includes('/buttonevent')) desc = `button=${c.value}`;
+      else if (c.address?.includes('/status')) {
+        const sid = c.address.match(/sensors\/(\d+)/)?.[1];
+        desc = `sensor ${sid} status ${c.value}`;
+      }
+      else if (c.operator === 'dx') desc = `${c.address} changed`;
+      else if (c.operator === 'ddx') desc = `${c.address} delayed ${c.value}`;
+      else desc = `${c.address} ${c.operator} ${c.value||''}`;
+      return desc;
+    }).join(' AND ');
+    return `<div class="rule-item">
+      <span class="muted">Rule ${r.id}</span> <span class="muted">${r.name}</span>
+      <span class="badge ${r.status==='enabled'?'green':'red'}">${r.status}</span>
+      <div class="muted" style="font-size:11px">IF ${conditions}</div>
+      <div style="font-size:11px">THEN ${actions}</div>
+      <button class="btn sm danger" onclick="deleteRule(${r.id})">Delete</button>
+    </div>`;
+  }).join('');
+
+  return `<div class="holon" id="remote-${id}">
+    <div class="holon-header">
+      <span class="name">${s.name}</span>
+      <span class="muted" style="font-size:10px">${s.modelid || s.type} | id ${id}</span>
+      ${batteryBadge}
+      ${!s.config?.reachable ? '<span class="badge red">unreachable</span>' : ''}
+      <div class="actions">
+        <span class="muted" style="font-size:10px">Last: ${lastEvent ?? 'none'} ${lastUpdated || ''}</span>
+      </div>
+    </div>
+    <div class="holon-body">
+      <div class="remote-grid">${buttons}</div>
+      <div class="collapsible" onclick="this.classList.toggle('open')">Rules (${rules.length})</div>
+      <div class="collapsible-content"><div class="rule-list">${rulesHtml || '<p class="muted">No rules</p>'}</div></div>
+    </div>
+  </div>`;
+}
+
+function showButtonRules(sensorId, eventCode) {
+  const rules = getRemoteRules(sensorId).filter(r => {
+    const bc = r.conditions.find(c => c.address?.includes('/buttonevent'));
+    return bc && bc.value === String(eventCode);
+  });
+  const s = state.sensors[sensorId];
+  const btnNum = Math.floor(eventCode / 1000);
+  const evType = EVENT_NAMES[eventCode % 10];
+  const html = rules.map(r => {
+    const actions = (r.actions || []).map(a =>
+      describeAction(a, state.groups||{}, state.lights||{}, state.sensors||{}, state.scenes||{})
+    ).join('<br>');
+    return `<div class="rule-item">
+      <span class="muted">Rule ${r.id}</span> <span class="muted">${r.name}</span>
+      <span class="badge ${r.status==='enabled'?'green':'red'}">${r.status}</span>
+      <div style="font-size:11px">THEN ${actions}</div>
+      <button class="btn sm" onclick="editRule(${r.id})">Edit</button>
+      <button class="btn sm danger" onclick="deleteRule(${r.id})">Delete</button>
+    </div>`;
+  }).join('');
+  showDialog(`
+    <h2>${s.name} - ${BUTTON_NAMES[btnNum]||'Button '+btnNum} - ${evType}</h2>
+    <p class="muted" style="margin-bottom:12px">Event code: ${eventCode} | ${rules.length} rule(s)</p>
+    <div class="rule-list">${html || '<p class="muted">No rules for this event.</p>'}</div>
+    <div class="actions">
+      <button class="btn" onclick="closeDialog()">Close</button>
+      <button class="btn primary" onclick="addButtonRule(${sensorId}, ${eventCode})">+ Add Rule</button>
+    </div>
+  `);
+}
+
+function addButtonRule(sensorId, eventCode) {
+  const groups = state.groups || {};
+  const scenes = state.scenes || {};
+  const groupOpts = Object.entries(groups).map(([gid, g]) => `<option value="${gid}">${g.name}</option>`).join('');
+  const sceneOpts = Object.entries(scenes).map(([sid, s]) => `<option value="${sid}">${s.name}</option>`).join('');
+  showDialog(`
+    <h2>Add Button Rule</h2>
+    <p class="muted">Sensor ${sensorId}, event ${eventCode}</p>
+    <div class="form-row"><label>Action Target</label>
+      <select id="dlg-target-type" onchange="toggleTarget()">
+        <option value="scene">Recall Scene</option>
+        <option value="group">Group Action</option>
+      </select>
+    </div>
+    <div id="scene-target" class="form-row"><label>Scene</label><select id="dlg-scene">${sceneOpts}</select></div>
+    <div id="group-target" class="form-row" style="display:none"><label>Group</label><select id="dlg-group">${groupOpts}</select></div>
+    <div id="group-opts" style="display:none">
+      <div class="form-row"><label>On/Off</label><select id="dlg-on"><option value="">-</option><option value="true">On</option><option value="false">Off</option></select></div>
+      <div class="form-row"><label>Brightness (0-254)</label><input id="dlg-bri" type="number" min="0" max="254" placeholder="leave empty for no change"></div>
+      <div class="form-row"><label>Brightness Increment (-254..254)</label><input id="dlg-bri-inc" type="number" placeholder="leave empty for no change"></div>
+      <div class="form-row"><label>Color Temp (153-500)</label><input id="dlg-ct" type="number" min="153" max="500" placeholder="leave empty"></div>
+    </div>
+    <div class="actions">
+      <button class="btn" onclick="closeDialog()">Cancel</button>
+      <button class="btn primary" onclick="createButtonRule(${sensorId}, ${eventCode})">Create</button>
+    </div>
+  `);
+}
+
+function toggleTarget() {
+  const type = document.getElementById('dlg-target-type').value;
+  document.getElementById('scene-target').style.display = type === 'scene' ? '' : 'none';
+  document.getElementById('group-target').style.display = type === 'group' ? '' : 'none';
+  document.getElementById('group-opts').style.display = type === 'group' ? '' : 'none';
+}
+
+async function createButtonRule(sensorId, eventCode) {
+  const targetType = document.getElementById('dlg-target-type').value;
+  let address, body;
+  if (targetType === 'scene') {
+    const sceneId = document.getElementById('dlg-scene').value;
+    const scene = state.scenes[sceneId];
+    address = scene.group ? `/groups/${scene.group}/action` : `/groups/0/action`;
+    body = { scene: sceneId };
+  } else {
+    const gid = document.getElementById('dlg-group').value;
+    address = `/groups/${gid}/action`;
+    body = {};
+    const onVal = document.getElementById('dlg-on').value;
+    if (onVal) body.on = onVal === 'true';
+    const bri = document.getElementById('dlg-bri').value;
+    if (bri) body.bri = parseInt(bri);
+    const briInc = document.getElementById('dlg-bri-inc').value;
+    if (briInc) body.bri_inc = parseInt(briInc);
+    const ct = document.getElementById('dlg-ct').value;
+    if (ct) body.ct = parseInt(ct);
+  }
+  const rule = {
+    name: `Button ${sensorId} event ${eventCode}`,
+    conditions: [
+      { address: `/sensors/${sensorId}/state/buttonevent`, operator: 'eq', value: String(eventCode) },
+      { address: `/sensors/${sensorId}/state/lastupdated`, operator: 'dx' },
+    ],
+    actions: [{ address, method: 'PUT', body }],
+    status: 'enabled',
+    recycle: false,
+  };
+  await v1Post('rules', rule);
+  closeDialog();
+  loadState();
+}
+
+// ─────────────────────────────────────────────────────────────
+// Button configuration system.
+// Each button on a remote can be configured in one of three modes:
+//   toggle — short press toggles a group on/off (checks group all_on state)
+//   scene  — short press recalls a single scene
+//   cycle  — each press cycles through a list of scenes (uses a
+//            CLIPGenericStatus counter sensor to track position)
+//
+// Config is stored in localStorage under key `btn_cfg_<sid>_<btn>`.
+// The config records which rules and virtual sensors were created so
+// they can be cleaned up when reconfiguring or clearing.
+// ─────────────────────────────────────────────────────────────
+
+const BTN_CFG_PREFIX = 'btn_cfg_';
+const SHORT_RELEASE = 2;
+
+function btnCfgKey(sensorId, btnNum, eventCode) {
+  const ev = eventCode != null ? `_ev${eventCode}` : '';
+  return `${BTN_CFG_PREFIX}${sensorId}_${btnNum}${ev}`;
+}
+
+function getButtonConfig(sensorId, btnNum, eventCode) {
+  // If eventCode specified, look up per-event config; fall back to legacy per-button config
+  if (eventCode != null) {
+    try {
+      const cfg = JSON.parse(localStorage.getItem(btnCfgKey(sensorId, btnNum, eventCode)));
+      if (cfg || eventCode !== btnNum * 1000 + SHORT_RELEASE) return cfg;
+    } catch { return null; }
+  }
+  try {
+    return JSON.parse(localStorage.getItem(btnCfgKey(sensorId, btnNum)));
+  } catch { return null; }
+}
+
+function saveButtonConfigLocal(sensorId, btnNum, config, eventCode) {
+  localStorage.setItem(btnCfgKey(sensorId, btnNum, eventCode), JSON.stringify(config));
+}
+
+function configSummaryHtml(cfg) {
+  if (!cfg) return '';
+  const groups = state.groups || {};
+  const scenes = state.scenes || {};
+  if (cfg.mode === 'toggle') {
+    const gname = groups[cfg.groupId]?.name || cfg.groupId;
+    return `<div class="btn-config-summary">
+      <span class="cfg-label">Toggle</span> <span class="cfg-detail">${gname}</span>
+    </div>`;
+  }
+  if (cfg.mode === 'scene') {
+    const sname = scenes[cfg.sceneId]?.name || cfg.sceneId;
+    return `<div class="btn-config-summary">
+      <span class="cfg-label">Scene</span> <span class="cfg-detail">${sname}</span>
+    </div>`;
+  }
+  if (cfg.mode === 'cycle') {
+    const names = cfg.sceneIds.map(id => scenes[id]?.name || id);
+    return `<div class="btn-config-summary">
+      <span class="cfg-label">Cycle (${names.length})</span> <span class="cfg-detail">${names.join(' -> ')}</span>
+    </div>`;
+  }
+  return '';
+}
+
+function configureButton(sensorId, btnNum) {
+  const s = state.sensors[sensorId];
+  const btnName = BUTTON_NAMES[btnNum] || `Button ${btnNum}`;
+  const existing = getButtonConfig(sensorId, btnNum);
+  const groups = state.groups || {};
+  const scenes = state.scenes || {};
+  const groupOpts = Object.entries(groups)
+    .filter(([_, g]) => g.type !== 'Entertainment')
+    .map(([gid, g]) => `<option value="${gid}">${g.name}</option>`).join('');
+  const sceneOpts = Object.entries(scenes)
+    .map(([sid, sc]) => `<option value="${sid}">${sc.name}</option>`).join('');
+  const prevMode = existing?.mode || 'toggle';
+  const prevGroup = existing?.groupId || '';
+  const prevScene = existing?.sceneId || '';
+  const prevCycleScenes = existing?.sceneIds || [];
+  _draftCycleScenes = [...prevCycleScenes];
+
+  const cycleListHtml = prevCycleScenes.map((sid, i) => {
+    const sname = scenes[sid]?.name || sid;
+    return `<div class="cycle-item" data-scene-id="${sid}">
+      <span class="cycle-num">${i + 1}</span>
+      <span class="cycle-name">${sname}</span>
+      <span class="cycle-up" onclick="cycleMoveScene(${sensorId}, ${btnNum}, ${i}, -1)">\u2191</span>
+      <span class="cycle-down" onclick="cycleMoveScene(${sensorId}, ${btnNum}, ${i}, 1)">\u2193</span>
+      <span class="cycle-remove" onclick="cycleRemoveScene(${sensorId}, ${btnNum}, ${i})">\u00d7</span>
+    </div>`;
+  }).join('');
+
+  showDialog(`
+    <h2>Configure ${btnName} — ${s.name}</h2>
+    <div class="form-row"><label>Button Action Mode</label>
+      <select id="cfg-mode" onchange="onCfgModeChange()">
+        <option value="toggle" ${prevMode==='toggle'?'selected':''}>Toggle Group On/Off</option>
+        <option value="scene" ${prevMode==='scene'?'selected':''}>Recall Scene</option>
+        <option value="cycle" ${prevMode==='cycle'?'selected':''}>Cycle Through Scenes</option>
+      </select>
+    </div>
+    <div class="mode-desc" id="cfg-mode-desc"></div>
+
+    <div id="cfg-toggle-section">
+      <div class="form-row"><label>Group / Room</label>
+        <select id="cfg-toggle-group">${groupOpts}</select>
+      </div>
+    </div>
+
+    <div id="cfg-scene-section" style="display:none">
+      <div class="form-row"><label>Scene to Recall</label>
+        <select id="cfg-scene-select">${sceneOpts}</select>
+      </div>
+    </div>
+
+    <div id="cfg-cycle-section" style="display:none">
+      <div class="form-row"><label>Group / Room (for scene recall)</label>
+        <select id="cfg-cycle-group">${groupOpts}</select>
+      </div>
+      <div class="form-row"><label>Scene Cycle Order</label>
+        <div class="cycle-list" id="cfg-cycle-list">${cycleListHtml || '<p class="muted">No scenes added yet.</p>'}</div>
+        <div class="cycle-add-row">
+          <select id="cfg-cycle-add-select">${sceneOpts}</select>
+          <button class="btn sm" onclick="cycleAddScene(${sensorId}, ${btnNum})">+ Add</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="actions">
+      <button class="btn" onclick="closeDialog()">Cancel</button>
+      <button class="btn primary" onclick="saveButtonConfig(${sensorId}, ${btnNum})">Save</button>
+    </div>
+  `);
+
+  if (prevGroup) {
+    const tg = document.getElementById('cfg-toggle-group');
+    if (tg) tg.value = prevGroup;
+    const cg = document.getElementById('cfg-cycle-group');
+    if (cg) cg.value = prevGroup;
+  }
+  if (prevScene) {
+    const ss = document.getElementById('cfg-scene-select');
+    if (ss) ss.value = prevScene;
+  }
+  onCfgModeChange();
+}
+
+function onCfgModeChange() {
+  const mode = document.getElementById('cfg-mode').value;
+  document.getElementById('cfg-toggle-section').style.display = mode === 'toggle' ? '' : 'none';
+  document.getElementById('cfg-scene-section').style.display = mode === 'scene' ? '' : 'none';
+  document.getElementById('cfg-cycle-section').style.display = mode === 'cycle' ? '' : 'none';
+  const descs = {
+    toggle: 'Short press toggles the selected group on or off. Uses two rules that check the group\'s all_on state.',
+    scene: 'Short press recalls a single scene on its original group.',
+    cycle: 'Each press cycles to the next scene in the list. Uses a CLIPGenericStatus counter sensor to track position. After the last scene, it wraps back to the first.',
+  };
+  document.getElementById('cfg-mode-desc').textContent = descs[mode] || '';
+}
+
+let _draftCycleScenes = [];
+function cycleAddScene(sensorId, btnNum) {
+  const sid = document.getElementById('cfg-cycle-add-select').value;
+  if (!sid || _draftCycleScenes.includes(sid)) return;
+  _draftCycleScenes.push(sid);
+  refreshCycleList(sensorId, btnNum);
+}
+
+function cycleRemoveScene(sensorId, btnNum, index) {
+  _draftCycleScenes.splice(index, 1);
+  refreshCycleList(sensorId, btnNum);
+}
+
+function cycleMoveScene(sensorId, btnNum, index, dir) {
+  const newIndex = index + dir;
+  if (newIndex < 0 || newIndex >= _draftCycleScenes.length) return;
+  [_draftCycleScenes[index], _draftCycleScenes[newIndex]] = [_draftCycleScenes[newIndex], _draftCycleScenes[index]];
+  refreshCycleList(sensorId, btnNum);
+}
+
+function refreshCycleList(sensorId, btnNum) {
+  const scenes = state.scenes || {};
+  const ids = _draftCycleScenes;
+  const html = ids.length ? ids.map((sid, i) => {
+    const sname = scenes[sid]?.name || sid;
+    return `<div class="cycle-item" data-scene-id="${sid}">
+      <span class="cycle-num">${i + 1}</span>
+      <span class="cycle-name">${sname}</span>
+      <span class="cycle-up" onclick="cycleMoveScene(${sensorId}, ${btnNum}, ${i}, -1)">\u2191</span>
+      <span class="cycle-down" onclick="cycleMoveScene(${sensorId}, ${btnNum}, ${i}, 1)">\u2193</span>
+      <span class="cycle-remove" onclick="cycleRemoveScene(${sensorId}, ${btnNum}, ${i})">\u00d7</span>
+    </div>`;
+  }).join('') : '<p class="muted">No scenes added yet.</p>';
+  document.getElementById('cfg-cycle-list').innerHTML = html;
+}
+
+async function saveButtonConfig(sensorId, btnNum) {
+  const mode = document.getElementById('cfg-mode').value;
+  const eventCode = btnNum * 1000 + SHORT_RELEASE;
+  const s = state.sensors[sensorId];
+  const btnName = BUTTON_NAMES[btnNum] || `Button ${btnNum}`;
+  if (mode === 'cycle') {
+    if (!_draftCycleScenes.length) { alert('Add at least one scene to the cycle list.'); return; }
+    const groupId = document.getElementById('cfg-cycle-group').value;
+    if (_draftCycleScenes.some(id => state.scenes?.[id]?.group && String(state.scenes[id].group) !== groupId)) {
+      alert('All group scenes in a cycle must belong to the selected room.');
+      return;
+    }
+  }
+
+  await cleanupButtonConfig(sensorId, btnNum);
+
+  let config;
+  if (mode === 'toggle') {
+    const groupId = document.getElementById('cfg-toggle-group').value;
+    config = await saveButtonToggle(sensorId, btnNum, eventCode, groupId, s, btnName);
+  } else if (mode === 'scene') {
+    const sceneId = document.getElementById('cfg-scene-select').value;
+    config = await saveButtonScene(sensorId, btnNum, eventCode, sceneId, s, btnName);
+  } else if (mode === 'cycle') {
+    const groupId = document.getElementById('cfg-cycle-group').value;
+    config = await saveButtonCycle(sensorId, btnNum, eventCode, groupId, _draftCycleScenes, s, btnName, null);
+  }
+
+  if (config) {
+    saveButtonConfigLocal(sensorId, btnNum, config);
+  }
+  closeDialog();
+  loadState();
+}
+
+async function saveButtonToggle(sensorId, btnNum, eventCode, groupId, s, btnName) {
+  const gname = state.groups?.[groupId]?.name || groupId;
+  const ruleBase = {
+    conditions: [
+      { address: `/sensors/${sensorId}/state/buttonevent`, operator: 'eq', value: String(eventCode) },
+      { address: `/sensors/${sensorId}/state/lastupdated`, operator: 'dx' },
+    ],
+    status: 'enabled',
+    recycle: false,
+  };
+  const ruleOn = await v1Post('rules', {
+    ...ruleBase,
+    name: `${s.name} ${btnName} toggle ON`,
+    conditions: [...ruleBase.conditions,
+      { address: `/groups/${groupId}/state/all_on`, operator: 'eq', value: 'false' }],
+    actions: [{ address: `/groups/${groupId}/action`, method: 'PUT', body: { on: true } }],
+  });
+  const ruleIds = [ruleOn.success.id];
+  saveButtonConfigLocal(sensorId, btnNum, { mode: 'toggle', groupId, ruleIds, eventCode });
+  const ruleOff = await v1Post('rules', {
+    ...ruleBase,
+    name: `${s.name} ${btnName} toggle OFF`,
+    conditions: [...ruleBase.conditions,
+      { address: `/groups/${groupId}/state/all_on`, operator: 'eq', value: 'true' }],
+    actions: [{ address: `/groups/${groupId}/action`, method: 'PUT', body: { on: false } }],
+  });
+  ruleIds.push(ruleOff.success.id);
+  return { mode: 'toggle', groupId, ruleIds, eventCode };
+}
+
+async function saveButtonScene(sensorId, btnNum, eventCode, sceneId, s, btnName) {
+  const scene = state.scenes?.[sceneId];
+  const addr = scene?.group ? `/groups/${scene.group}/action` : `/groups/0/action`;
+  const resp = await v1Post('rules', {
+    name: `${s.name} ${btnName} scene ${scene?.name || sceneId}`,
+    conditions: [
+      { address: `/sensors/${sensorId}/state/buttonevent`, operator: 'eq', value: String(eventCode) },
+      { address: `/sensors/${sensorId}/state/lastupdated`, operator: 'dx' },
+    ],
+    actions: [{ address: addr, method: 'PUT', body: { scene: sceneId } }],
+    status: 'enabled',
+    recycle: false,
+  });
+  const ruleIds = [];
+  if (resp?.success?.id) ruleIds.push(resp.success.id);
+  return { mode: 'scene', sceneId, ruleIds, eventCode };
+}
+
+async function saveButtonCycle(sensorId, btnNum, eventCode, groupId, sceneIds, s, btnName, storageEventCode = eventCode) {
+  const counterResp = await v1Post('sensors', {
+    name: `${s.name} ${btnName} cycle counter`,
+    type: 'CLIPGenericStatus',
+    modelid: 'PHA_STATE',
+    swversion: '1.0',
+    uniqueid: `cyclecounter_${sensorId}_${btnNum}_${eventCode}`,
+  });
+  const counterSensorId = counterResp.success.id;
+  const config = { mode: 'cycle', groupId, sceneIds: [...sceneIds], counterSensorId, ruleIds: [], eventCode };
+  saveButtonConfigLocal(sensorId, btnNum, config, storageEventCode);
+  await v1Put(`sensors/${counterSensorId}/state`, { status: 0 });
+
+  const n = sceneIds.length;
+  const ruleIds = config.ruleIds;
+  for (let i = 0; i < n; i++) {
+    const nextStatus = (i + 1) % n;
+    const scene = state.scenes?.[sceneIds[i]];
+    const sceneName = scene?.name || sceneIds[i];
+    const resp = await v1Post('rules', {
+      name: `${s.name} ${btnName} cycle ${i + 1}/${n} ${sceneName}`,
+      conditions: [
+        { address: `/sensors/${sensorId}/state/buttonevent`, operator: 'eq', value: String(eventCode) },
+        { address: `/sensors/${sensorId}/state/lastupdated`, operator: 'dx' },
+        { address: `/sensors/${counterSensorId}/state/status`, operator: 'eq', value: String(i) },
+      ],
+      actions: [
+        { address: `/groups/${groupId}/action`, method: 'PUT', body: { scene: sceneIds[i] } },
+        { address: `/sensors/${counterSensorId}/state`, method: 'PUT', body: { status: nextStatus } },
+      ],
+      status: 'enabled',
+      recycle: false,
+    });
+    ruleIds.push(resp.success.id);
+    saveButtonConfigLocal(sensorId, btnNum, config, storageEventCode);
+  }
+  return config;
+}
+
+async function cleanupButtonConfig(sensorId, btnNum, eventCode) {
+  const cfg = getButtonConfig(sensorId, btnNum, eventCode);
+  if (!cfg) return;
+  const eventKey = btnCfgKey(sensorId, btnNum, eventCode);
+  const key = eventCode != null && localStorage.getItem(eventKey) ? eventKey : btnCfgKey(sensorId, btnNum);
+  for (const rid of cfg.ruleIds || []) {
+    await v1Delete(`rules/${rid}`);
+    cfg.ruleIds = cfg.ruleIds.filter(id => id !== rid);
+    localStorage.setItem(key, JSON.stringify(cfg));
+  }
+  if (cfg.counterSensorId) {
+    await v1Delete(`sensors/${cfg.counterSensorId}`);
+    delete cfg.counterSensorId;
+    localStorage.setItem(key, JSON.stringify(cfg));
+  }
+  localStorage.removeItem(key);
+}
+
+async function clearButtonConfig(sensorId, btnNum, eventCode) {
+  const s = state.sensors[sensorId];
+  const btnName = BUTTON_NAMES[btnNum] || `Button ${btnNum}`;
+  const evLabel = eventCode != null ? ` ${EVENT_NAMES[eventCode % 10] || ''}` : '';
+  const cfg = getButtonConfig(sensorId, btnNum, eventCode);
+  if (!cfg) return;
+  if (!confirm(`Clear configuration for ${s.name} ${btnName}${evLabel}? This deletes ${cfg.ruleIds?.length || 0} rule(s)${cfg.counterSensorId ? ' and 1 counter sensor' : ''}.`)) return;
+  await cleanupButtonConfig(sensorId, btnNum, eventCode);
+  loadState();
+}
+
+function initRemotes() {
+  // Collapsible sections are handled via onclick in HTML
+}
+
+// ─────────────────────────────────────────────────────────────
+// Rules.
+// Bridge rules are the automation engine (conditions → actions).
+// The bridge has a hard limit of 200 rules — the overview shows usage as a
+// percentage. Rules can be created/edited/deleted here, including raw JSON
+// editing for conditions and actions.
+// ─────────────────────────────────────────────────────────────
+function renderRules() {
+  const rules = state.rules || {};
+  const whitelist = state.whitelist || {};
+  const rows = Object.entries(rules).map(([id, r]) => {
+    const ownerName = whitelist[r.owner]?.name || r.owner?.slice(0, 12) + '...';
+    const ruleType = classifyRule(r);
+    const conds = (r.conditions || []).map(c => {
+      if (c.address?.includes('/buttonevent')) return `btn=${c.value}`;
+      if (c.operator === 'dx') return `${c.address?.split('/').pop()} changed`;
+      if (c.operator === 'ddx') return `delayed ${c.value}`;
+      return `${c.address?.split('/').slice(-2).join('/')} ${c.operator} ${c.value||''}`;
+    }).join(' AND ');
+    const acts = (r.actions || []).map(a => {
+      const addr = a.address?.split('/').slice(0, -1).join('/');
+      return `${a.method} ${addr}`;
+    }).join('; ');
+    return `<tr>
+      <td>${id}</td>
+      <td><span class="badge blue" style="margin-right:4px">${ruleType}</span>${r.name || '-'}</td>
+      <td class="muted">${ownerName}</td>
+      <td><span class="badge ${r.status==='enabled'?'green':'red'}">${r.status}</span></td>
+      <td class="muted mono" style="font-size:11px">${conds}</td>
+      <td class="mono" style="font-size:11px">${acts}</td>
+      <td class="muted">${r.timestriggered || 0}</td>
+      <td class="muted">${r.lasttriggered || 'never'}</td>
+      <td>
+        <button class="btn sm" onclick="toggleRule(${id})">${r.status==='enabled'?'Disable':'Enable'}</button>
+        <button class="btn sm danger" onclick="deleteRule(${id})">Delete</button>
+      </td>
+    </tr>`;
+  }).join('');
+  return `
+    <div class="card">
+      <h2>Rules (${Object.keys(rules).length})
+        <button class="btn sm" style="float:right" onclick="addRule()">+ Create</button>
+      </h2>
+      <table>
+        <tr><th>ID</th><th>Name</th><th>Owner</th><th>Status</th><th>Conditions</th><th>Actions</th><th>Times</th><th>Last</th><th>Actions</th></tr>
+        ${rows}
+      </table>
+    </div>
+  `;
+}
+
+// classifyRule: determines the functional type of a rule from its conditions and actions.
+function classifyRule(r) {
+  const conds = r.conditions || [];
+  const acts = r.actions || [];
+  const hasBtn = conds.some(c => c.address?.includes('/buttonevent'));
+  const hasCounter = conds.some(c => c.operator === 'eq' && c.address?.includes('/state/status'));
+  const hasDdx = conds.some(c => c.operator === 'ddx');
+  const hasSceneAction = acts.some(a => a.body?.scene);
+  const hasToggleAction = acts.some(a => a.body?.on !== undefined && !a.body?.scene);
+  const hasSchedule = conds.some(c => c.address?.includes('/schedules'));
+  const hasSensor = conds.some(c => c.address?.includes('/sensors') && !c.address?.includes('/buttonevent'));
+
+  if (hasBtn && hasCounter && hasSceneAction) return 'Cycle';
+  if (hasBtn && hasSceneAction) return 'Scene';
+  if (hasBtn && hasToggleAction) return 'Toggle';
+  if (hasBtn) return 'Button';
+  if (hasSchedule) return 'Schedule';
+  if (hasSensor) return 'Sensor';
+  if (hasDdx) return 'Delay';
+  return 'Other';
+}
+
+async function toggleRule(id) {
+  const r = state.rules[id];
+  const newStatus = r.status === 'enabled' ? 'disabled' : 'enabled';
+  await v1Put(`rules/${id}`, { status: newStatus });
+  loadState();
+}
+
+async function deleteRule(id) {
+  if (!confirm(`Delete rule ${id} (${state.rules[id]?.name})?`)) return;
+  await v1Delete(`rules/${id}`);
+  loadState();
+}
+
+function addRule() {
+  showDialog(`
+    <h2>Create Rule (Raw JSON)</h2>
+    <div class="form-row"><label>Name</label><input id="dlg-name" placeholder="Rule name"></div>
+    <div class="form-row"><label>Conditions JSON</label>
+      <textarea id="dlg-conditions" rows="4" style="width:100%;font-family:monospace">[{"address":"/sensors/34/state/buttonevent","operator":"eq","value":"1002"},{"address":"/sensors/34/state/lastupdated","operator":"dx"}]</textarea>
+    </div>
+    <div class="form-row"><label>Actions JSON</label>
+      <textarea id="dlg-actions" rows="4" style="width:100%;font-family:monospace">[{"address":"/groups/81/action","method":"PUT","body":{"on":true,"bri":128}}]</textarea>
+    </div>
+    <div class="actions">
+      <button class="btn" onclick="closeDialog()">Cancel</button>
+      <button class="btn primary" onclick="createRule()">Create</button>
+    </div>
+  `);
+}
+
+async function createRule() {
+  const name = document.getElementById('dlg-name').value;
+  const conditions = JSON.parse(document.getElementById('dlg-conditions').value);
+  const actions = JSON.parse(document.getElementById('dlg-actions').value);
+  await v1Post('rules', { name, conditions, actions, status: 'enabled' });
+  closeDialog();
+  loadState();
+}
+
+function editRule(id) {
+  const r = state.rules[id];
+  showDialog(`
+    <h2>Edit Rule ${id}</h2>
+    <div class="form-row"><label>Name</label><input id="dlg-name" value="${r.name || ''}"></div>
+    <div class="form-row"><label>Conditions JSON</label>
+      <textarea id="dlg-conditions" rows="4" style="width:100%;font-family:monospace">${JSON.stringify(r.conditions, null, 2)}</textarea>
+    </div>
+    <div class="form-row"><label>Actions JSON</label>
+      <textarea id="dlg-actions" rows="4" style="width:100%;font-family:monospace">${JSON.stringify(r.actions, null, 2)}</textarea>
+    </div>
+    <div class="actions">
+      <button class="btn" onclick="closeDialog()">Cancel</button>
+      <button class="btn primary" onclick="updateRule(${id})">Save</button>
+    </div>
+  `);
+}
+
+async function updateRule(id) {
+  const name = document.getElementById('dlg-name').value;
+  const conditions = JSON.parse(document.getElementById('dlg-conditions').value);
+  const actions = JSON.parse(document.getElementById('dlg-actions').value);
+  await v1Put(`rules/${id}`, { name, conditions, actions });
+  closeDialog();
+  loadState();
+}
+
+// ─────────────────────────────────────────────────────────────
+// Sensors.
+// Includes physical sensors (ZLL*/ZGP* — remotes, motion, temperature),
+// virtual sensors (CLIP* — software-created), and other types.
+// Battery and reachability are shown for quick health checks.
+// ─────────────────────────────────────────────────────────────
+function renderSensors() {
+  const sensors = state.sensors || {};
+  const rows = Object.entries(sensors).map(([id, s]) => {
+    const stateStr = JSON.stringify(s.state || {}).slice(0, 80);
+    const typeBadge = s.type?.startsWith('ZLL') || s.type?.startsWith('ZGP') ?
+      '<span class="badge blue">physical</span>' :
+      s.type?.startsWith('CLIP') ? '<span class="badge amber">virtual</span>' :
+      '<span class="badge gray">' + s.type + '</span>';
+    const battery = s.config?.battery;
+    return `<tr>
+      <td>${id}</td>
+      <td>${s.name || '?'}</td>
+      <td>${typeBadge}</td>
+      <td>${s.modelid || '-'}</td>
+      <td>${s.manufacturername || '-'}</td>
+      <td class="mono muted" style="font-size:11px">${stateStr}</td>
+      <td>${battery != null ? battery+'%' : '-'}</td>
+      <td>${s.config?.reachable === false ? '<span class="badge red">no</span>' : '<span class="badge green">yes</span>'}</td>
+    </tr>`;
+  }).join('');
+  return `
+    <div class="card">
+      <h2>Sensors (${Object.keys(sensors).length})</h2>
+      <table>
+        <tr><th>ID</th><th>Name</th><th>Type</th><th>Model</th><th>Manufacturer</th><th>State</th><th>Battery</th><th>Reachable</th></tr>
+        ${rows}
+      </table>
+    </div>
+  `;
+}
+
+// ─────────────────────────────────────────────────────────────
+// Resourcelinks.
+// Resourcelinks group hidden resources (scenes, sensors, rules) used by
+// Hue Labs formulas and third-party effects like Hue Essentials animations.
+// They reference scenes by path (e.g. "/scenes/123") — these references are
+// used by rebuildRlSceneRefs() to classify scenes as he-anim.
+// ─────────────────────────────────────────────────────────────
+function renderResourcelinks() {
+  const rls = state.resourcelinks || {};
+  const rows = Object.entries(rls).map(([id, rl]) => {
+    const links = (rl.links || []).map(l => `<div class="mono muted" style="font-size:11px">${l}</div>`).join('');
+    return `<tr>
+      <td>${id}</td>
+      <td>${rl.name || '?'}</td>
+      <td>${rl.type || '?'}</td>
+      <td>${rl.classid || '?'}</td>
+      <td>${rl.description || '-'}</td>
+      <td>${links}</td>
+      <td><button class="btn sm danger" onclick="deleteResourcelink(${id})">Delete</button></td>
+    </tr>`;
+  }).join('');
+  return `
+    <div class="card">
+      <h2>Resourcelinks (${Object.keys(rls).length})</h2>
+      <p class="muted" style="margin-bottom:10px">Resourcelinks group hidden resources (scenes, sensors, rules) used by Hue Labs formulas and third-party effects.</p>
+      <table>
+        <tr><th>ID</th><th>Name</th><th>Type</th><th>Class</th><th>Description</th><th>Links</th><th>Actions</th></tr>
+        ${rows}
+      </table>
+    </div>
+  `;
+}
+
+async function deleteResourcelink(id) {
+  const rl = state.resourcelinks[id];
+  if (!confirm(`Delete resourcelink "${rl.name}" (id ${id})?\nThis may orphan linked scenes/rules/sensors.`)) return;
+  await v1Delete(`resourcelinks/${id}`);
+  loadState();
+}
+
+// ─────────────────────────────────────────────────────────────
+// Whitelist.
+// Registered API application tokens. Each entry is an app that paired with
+// the bridge. Stale entries (apps no longer used) can be removed, though
+// some tokens require the bridge owner token to delete (firmware limitation).
+// ─────────────────────────────────────────────────────────────
+function renderWhitelist() {
+  const wl = state.whitelist || {};
+  const rows = Object.entries(wl).map(([token, info]) => {
+    const shortToken = token.slice(0, 12) + '...';
+    return `<tr>
+      <td class="mono">${shortToken}</td>
+      <td>${info.name || '?'}</td>
+      <td class="muted">${info['create date'] || '?'}</td>
+      <td class="muted">${info['last use date'] || 'never'}</td>
+      <td><button class="btn sm danger" onclick="deleteWhitelist('${token}')">Delete</button></td>
+    </tr>`;
+  }).join('');
+  return `
+    <div class="card">
+      <h2>Whitelist (${Object.keys(wl).length})</h2>
+      <p class="muted" style="margin-bottom:10px">Registered app tokens. Deleting a token revokes access for that app.</p>
+      <table>
+        <tr><th>Token</th><th>Name</th><th>Created</th><th>Last Used</th><th>Actions</th></tr>
+        ${rows}
+      </table>
+    </div>
+  `;
+}
+
+async function deleteWhitelist(token) {
+  const info = state.whitelist[token];
+  if (!confirm(`Delete whitelist entry "${info.name}"?\nThis will revoke the app's access to the bridge.`)) return;
+  try {
+    await v1Delete(`config/whitelist/${token}`);
+  } catch (e) {
+    alert(`Failed: ${e.message}\nThis token may require the bridge owner token to delete.`);
+  }
+  loadState();
+}
+
+// ─────────────────────────────────────────────────────────────
+// Entertainment.
+// Entertainment configurations (areas) define which lights participate in
+// the Hue Entertainment API streaming, with physical positions (x,y,z).
+// Used by Hue Sync, screen sync apps, and Home Assistant's Entertainment
+// sequencer for server-driven dynamic effects. Separate from bridge rules.
+// ─────────────────────────────────────────────────────────────
+function renderEntertainment() {
+  const ecs = state.entertainment_configurations || [];
+  if (state.entertainment_error) return `<div class="card"><p style="color:var(--danger)">${state.entertainment_error}. Refresh or check the v2 application key.</p></div>`;
+  const create = '<div style="margin-bottom:10px"><button class="btn sm" onclick="createEntertainmentDialog()">+ Create Entertainment Area</button></div>';
+  if (!ecs.length) return create + '<div class="card"><p class="muted">No entertainment areas configured.</p></div>';
+  const cards = ecs.map(ec => {
+    const channels = ec.channels || [];
+    const status = ec.status || 'inactive';
+    const statusBadge = status === 'active' ? '<span class="badge green">active</span>' : '<span class="badge gray">inactive</span>';
+    const channelList = channels.map(ch => {
+      const pos = ch.position;
+      const posStr = pos ? `(${pos.x}, ${pos.y}, ${pos.z})` : '';
+      const members = (ch.members || []).map(m => m.service?.rid?.slice(0,8) || '?').join(', ');
+      return `<tr><td>${ch.channel_id}</td><td class="mono">${posStr}</td><td class="muted mono">${members}</td></tr>`;
+    }).join('');
+    return `<div class="card">
+      <h2>${ec.metadata?.name || ec.name || '?'} ${statusBadge}</h2>
+      <div class="muted" style="margin-bottom:8px">ID: ${ec.id} | Type: ${ec.configuration_type} | ${channels.length} channels</div>
+      <table><tr><th>Channel</th><th>Position (x,y,z)</th><th>Members</th></tr>${channelList}</table>
+    </div>`;
+  }).join('');
+  return create + cards;
+}
+
+let _entertainmentLights = [];
+async function createEntertainmentDialog() {
+  const [lights, services] = await Promise.all([v2Get('light'), v2Get('entertainment')]);
+  const serviceByDevice = new Map(services.data.map(service => [service.owner.rid, service.id]));
+  _entertainmentLights = lights.data.filter(light => serviceByDevice.has(light.owner?.rid) && light.id_v1)
+    .map(light => ({ id: light.id_v1, name: light.metadata.name, serviceId: serviceByDevice.get(light.owner.rid) }));
+  const choices = _entertainmentLights.map((light, index) =>
+    `<label style="display:block;padding:3px 0"><input type="checkbox" value="${index}"> ${escapeHtml(light.name)}</label>`
+  ).join('');
+  showDialog(`
+    <h2>Create Entertainment Area</h2>
+    <div class="form-row"><label>Name</label><input id="ent-name" maxlength="32" placeholder="e.g. Living room music"></div>
+    <div class="form-row"><label>Streaming Lights</label><div style="max-height:240px;overflow:auto">${choices || '<p class="muted">No compatible streaming lights found.</p>'}</div></div>
+    <p class="muted">Creates a Music area with lights placed evenly from left to right. Adjust their positions in the Hue app afterward.</p>
+    <div class="actions"><button class="btn" onclick="closeDialog()">Cancel</button><button class="btn primary" onclick="createEntertainmentArea()" ${choices ? '' : 'disabled'}>Create</button></div>
+  `);
+}
+
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+}
+
+async function createEntertainmentArea() {
+  const name = document.getElementById('ent-name').value.trim();
+  const selected = [...document.querySelectorAll('.dialog input[type=checkbox]:checked')]
+    .map(input => _entertainmentLights[Number(input.value)]);
+  if (!name || !selected.length) { alert('Enter a name and select at least one light.'); return; }
+  if (!confirm(`Create Entertainment area "${name}" with ${selected.length} light(s)?`)) return;
+  const service_locations = selected.map((light, index) => ({
+    service: { rid: light.serviceId, rtype: 'entertainment' },
+    positions: [{ x: selected.length === 1 ? 0 : -1 + 2 * index / (selected.length - 1), y: 0, z: 0.5 }],
+  }));
+  await v2Post('entertainment_configuration', {
+    metadata: { name }, configuration_type: 'music', locations: { service_locations }, stream_proxy_mode: 'auto',
+  });
+  closeDialog();
+  await loadState();
+}
+
+// ─────────────────────────────────────────────────────────────
+// Cleanup tab — detects orphaned bridge resources (HE scenes not
+// referenced by any resourcelink, HE rules/sensors without a parent
+// resourcelink, and duplicate scenes). Provides selective deletion.
+// ─────────────────────────────────────────────────────────────
+
+function detectOrphans() {
+  const scenes = state.scenes || {};
+  const rls = state.resourcelinks || {};
+  const rules = state.rules || {};
+  const sensors = state.sensors || {};
+
+  const refScenes = new Set();
+  const refRules = new Set();
+  const refSensors = new Set();
+  for (const rl of Object.values(rls)) {
+    for (const l of (rl.links || [])) {
+      if (l.startsWith('/scenes/')) refScenes.add(l.slice(8));
+      else if (l.startsWith('/rules/')) refRules.add(l.slice(7));
+      else if (l.startsWith('/sensors/')) refSensors.add(l.slice(9));
+    }
+  }
+  for (const r of Object.values(rules)) {
+    for (const action of r.actions || []) {
+      if (action.body?.scene) refScenes.add(String(action.body.scene));
+      const sid = action.address?.match(/^\/sensors\/(\d+)/)?.[1];
+      if (sid) refSensors.add(sid);
+    }
+    for (const condition of r.conditions || []) {
+      const sid = condition.address?.match(/^\/sensors\/(\d+)/)?.[1];
+      if (sid) refSensors.add(sid);
+    }
+  }
+
+  const orphanScenes = [];
+  for (const [sid, s] of Object.entries(scenes)) {
+    const d = s?.appdata?.data || '';
+    if (d.startsWith('HE_') && !refScenes.has(sid)) {
+      orphanScenes.push({ id: sid, name: s.name || '?', group: s.group || '?', lights: (s.lights||[]).length, appdata: d });
+    }
+  }
+
+  const orphanRules = [];
+  for (const [rid, r] of Object.entries(rules)) {
+    if (r?.name === 'HueEssentialsEffect' && !refRules.has(rid)) {
+      const acts = r.actions || [];
+      const sceneAction = acts.find(a => a.body?.scene);
+      const sensorAction = acts.find(a => a.address?.startsWith('/sensors/'));
+      orphanRules.push({ id: rid, scene: sceneAction?.body?.scene || '?', sensor: sensorAction?.address || '?', status: r.status || '?' });
+    }
+  }
+
+  const orphanSensors = [];
+  for (const [sid, s] of Object.entries(sensors)) {
+    if ((s?.modelid || '').includes('HueEssentialsEffect') && !refSensors.has(sid)) {
+      orphanSensors.push({ id: sid, name: s.name || '?', modelid: s.modelid || '?', status: s.state?.status ?? '?' });
+    }
+  }
+
+  return { orphanScenes, orphanRules, orphanSensors };
+}
+
+function renderCleanup() {
+  const { orphanScenes, orphanRules, orphanSensors } = detectOrphans();
+  const total = orphanScenes.length + orphanRules.length + orphanSensors.length;
+
+  const sceneRows = orphanScenes.map(o => `<tr>
+    <td>${o.id}</td><td>${o.name}</td><td>${o.group}</td><td>${o.lights}</td><td>${o.appdata}</td>
+    <td><button class="btn sm danger" onclick="deleteOrphanScene('${o.id}')">Delete</button></td>
+  </tr>`).join('');
+
+  const ruleRows = orphanRules.map(o => `<tr>
+    <td>${o.id}</td><td>${o.scene}</td><td>${o.sensor}</td><td>${o.status}</td>
+    <td><button class="btn sm danger" onclick="deleteOrphanRule('${o.id}')">Delete</button></td>
+  </tr>`).join('');
+
+  const sensorRows = orphanSensors.map(o => `<tr>
+    <td>${o.id}</td><td>${o.name}</td><td>${o.modelid}</td><td>${o.status}</td>
+    <td><button class="btn sm danger" onclick="deleteOrphanSensor('${o.id}')">Delete</button></td>
+  </tr>`).join('');
+
+  return `<div class="split-layout" style="flex-direction:column">
+    <div style="width:100%">
+      <h3 style="margin:0 0 8px">Bridge Cleanup</h3>
+      <p class="muted" style="margin:0 0 12px;font-size:11px">
+        Finds Hue Essentials resources without resourcelink references. Scenes and sensors
+        still used by bridge rules are excluded. Review each candidate before deleting.
+        ${total === 0 ? '<span style="color:var(--success);margin-left:8px">No orphans found.</span>' : `<span style="color:var(--warning);margin-left:8px">${total} orphan${total>1?'s':''} found.</span>`}
+      </p>
+
+      ${total > 0 ? `<button class="btn danger" onclick="deleteAllOrphans()" style="margin-bottom:12px">Delete All ${total} Orphans</button>` : ''}
+
+      ${orphanScenes.length ? `<div class="section" style="margin-bottom:10px">
+        <div class="section-header"><span class="title">Orphan HE Scenes</span><span class="count">${orphanScenes.length}</span></div>
+        <div class="section-body" style="padding:0">
+          <table style="width:100%;font-size:11px;border-collapse:collapse">
+            <thead><tr style="text-align:left;color:var(--text-dim);border-bottom:1px solid var(--border)">
+              <th style="padding:6px 8px">ID</th><th style="padding:6px 8px">Name</th>
+              <th style="padding:6px 8px">Group</th><th style="padding:6px 8px">Lights</th>
+              <th style="padding:6px 8px">Appdata</th><th></th>
+            </tr></thead>
+            <tbody>${sceneRows}</tbody>
+          </table>
+        </div>
+      </div>` : ''}
+
+      ${orphanRules.length ? `<div class="section" style="margin-bottom:10px">
+        <div class="section-header"><span class="title">Orphan HE Rules</span><span class="count">${orphanRules.length}</span></div>
+        <div class="section-body" style="padding:0">
+          <table style="width:100%;font-size:11px;border-collapse:collapse">
+            <thead><tr style="text-align:left;color:var(--text-dim);border-bottom:1px solid var(--border)">
+              <th style="padding:6px 8px">Rule</th><th style="padding:6px 8px">Scene</th>
+              <th style="padding:6px 8px">Sensor</th><th style="padding:6px 8px">Status</th><th></th>
+            </tr></thead>
+            <tbody>${ruleRows}</tbody>
+          </table>
+        </div>
+      </div>` : ''}
+
+      ${orphanSensors.length ? `<div class="section" style="margin-bottom:10px">
+        <div class="section-header"><span class="title">Orphan HE Sensors</span><span class="count">${orphanSensors.length}</span></div>
+        <div class="section-body" style="padding:0">
+          <table style="width:100%;font-size:11px;border-collapse:collapse">
+            <thead><tr style="text-align:left;color:var(--text-dim);border-bottom:1px solid var(--border)">
+              <th style="padding:6px 8px">ID</th><th style="padding:6px 8px">Name</th>
+              <th style="padding:6px 8px">Model</th><th style="padding:6px 8px">Status</th><th></th>
+            </tr></thead>
+            <tbody>${sensorRows}</tbody>
+          </table>
+        </div>
+      </div>` : ''}
+    </div>
+  </div>`;
+}
+
+async function deleteOrphanScene(id) {
+  if (!confirm(`Delete orphan scene ${id}?`)) return;
+  await v1Delete(`scenes/${id}`);
+  await loadState();
+}
+
+async function deleteOrphanRule(id) {
+  if (!confirm(`Delete orphan rule ${id}?`)) return;
+  await v1Delete(`rules/${id}`);
+  await loadState();
+}
+
+async function deleteOrphanSensor(id) {
+  if (!confirm(`Delete orphan sensor ${id}?`)) return;
+  await v1Delete(`sensors/${id}`);
+  await loadState();
+}
+
+async function deleteAllOrphans() {
+  const { orphanScenes, orphanRules, orphanSensors } = detectOrphans();
+  const total = orphanScenes.length + orphanRules.length + orphanSensors.length;
+  if (!total || !confirm(`Delete ${total} candidate orphan resources? Review the list before proceeding.`)) return;
+  const failures = [];
+  for (const [type, items] of [['scenes', orphanScenes], ['rules', orphanRules], ['sensors', orphanSensors]]) {
+    for (const item of items) {
+      try { await v1Delete(`${type}/${item.id}`); }
+      catch (e) { failures.push(`${type}/${item.id}: ${e.message}`); }
+    }
+  }
+  await loadState();
+  if (failures.length) showError(new Error(`Failed to delete ${failures.length} resource(s): ${failures.join('; ')}`));
+}
+
+// ─────────────────────────────────────────────────────────────
+// Dialog.
+// Simple modal overlay for edit/create forms (lights, groups, scenes, rules).
+// showDialog injects HTML into an overlay; closeDialog removes it.
+// ─────────────────────────────────────────────────────────────
+function showDialog(html) {
+  const overlay = document.createElement('div');
+  overlay.className = 'dialog-overlay';
+  overlay.id = 'dialog-overlay';
+  overlay.innerHTML = `<div class="dialog">${html}</div>`;
+  overlay.onclick = (e) => { if (e.target === overlay) closeDialog(); };
+  document.body.appendChild(overlay);
+}
+function closeDialog() {
+  document.getElementById('dialog-overlay')?.remove();
+}
+
+// ─────────────────────────────────────────────────────────────
+// Init — load bridge state and render the overview on page load.
+// ─────────────────────────────────────────────────────────────
+loadState();
+</script>
+</body>
+</html>
