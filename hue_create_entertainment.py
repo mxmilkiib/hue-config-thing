@@ -5,8 +5,9 @@ import json
 import requests
 from pathlib import Path
 
-BRIDGE_IP = "192.168.1.251"
-TOKEN = json.loads((Path(__file__).parent / "bridge_token.json").read_text())["token"]
+CONFIG = json.loads((Path(__file__).parent / "bridge_token.json").read_text())
+BRIDGE_IP = CONFIG.get("ip", "192.168.1.251")
+TOKEN = CONFIG["token"]
 
 BASE = f"https://{BRIDGE_IP}/clip/v2/resource"
 HEADERS = {"hue-application-key": TOKEN}

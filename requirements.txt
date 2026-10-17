@@ -1,0 +1,4 @@
+# Dependencies for the top-level CLI scripts (hue_dump, hue_audit,
+# hue_cleanup, hue_create/register_entertainment).
+qhue
+requests

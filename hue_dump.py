@@ -8,9 +8,16 @@ from pathlib import Path
 
 from qhue import Bridge, QhueException
 
-BRIDGE_IP = "192.168.1.251"  # CLIP API served on port 80 (http)
 CONFIG_FILE = Path(__file__).parent / "bridge_token.json"
 DUMP_DIR = Path(__file__).parent / "dumps"
+
+# CLIP API is served on port 80 (http). The IP comes from bridge_token.json
+# when present; the fallback is used for initial registration.
+BRIDGE_IP = (
+    json.loads(CONFIG_FILE.read_text()).get("ip", "192.168.1.251")
+    if CONFIG_FILE.exists()
+    else "192.168.1.251"
+)
 
 # Resources to dump, in order
 RESOURCES = [

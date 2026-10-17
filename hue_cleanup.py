@@ -6,8 +6,8 @@ import sys
 from pathlib import Path
 from qhue import Bridge, QhueException
 
-BRIDGE_IP = "192.168.1.251"
 CONFIG_FILE = Path(__file__).parent / "bridge_token.json"
+BRIDGE_IP = json.loads(CONFIG_FILE.read_text()).get("ip", "192.168.1.251")
 
 
 def load_token():

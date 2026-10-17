@@ -23,27 +23,46 @@ Config: bridge_token.json in the repo root contains:
   ha_url, ha_token (optional, for Home Assistant integration).
 """
 
+import asyncio
 import json
-import urllib3
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-import requests
+import httpx
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-
 CONFIG_FILE = Path(__file__).parent.parent / "bridge_token.json"
 STATIC_DIR = Path(__file__).parent / "static"
 
-app = FastAPI(title="hue-config-thing")
+# Shared async client; verify=False because the bridge uses a self-signed cert.
+_client: httpx.AsyncClient | None = None
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    global _client
+    _client = httpx.AsyncClient(verify=False, timeout=10.0)
+    yield
+    await _client.aclose()
+    _client = None
+
+
+app = FastAPI(title="Hue Config", lifespan=lifespan)
+
+# bridge_token.json is re-read only when its mtime changes.
+_config_cache: tuple[float, dict] | None = None
 
 
 def load_config() -> dict:
-    return json.loads(CONFIG_FILE.read_text())
+    global _config_cache
+    mtime = CONFIG_FILE.stat().st_mtime
+    if _config_cache is None or _config_cache[0] != mtime:
+        _config_cache = (mtime, json.loads(CONFIG_FILE.read_text()))
+    return _config_cache[1]
 
 
 def bridge_ip() -> str:
@@ -62,22 +81,31 @@ def client_key() -> str | None:
     return load_config().get("clientkey")
 
 
+async def http_client() -> httpx.AsyncClient:
+    return _client
+
+
+def json_or_502(r: httpx.Response) -> JSONResponse:
+    """Serialize a bridge response; bridge occasionally returns non-JSON."""
+    try:
+        return JSONResponse(r.json(), status_code=r.status_code)
+    except ValueError:
+        return JSONResponse({"detail": "Non-JSON response from bridge"}, status_code=502)
+
+
 # ─────────────────────────────────────────────────────────────
 # v1 API proxy: /api/v1/{path} -> http://bridge/api/{token}/{path}
 # ─────────────────────────────────────────────────────────────
 @app.api_route("/api/v1/{path:path}", methods=["GET", "PUT", "POST", "DELETE"])
 async def v1_proxy(path: str, request: Request) -> Any:
     url = f"http://{bridge_ip()}/api/{v1_token()}/{path}"
-    method = request.method
-    body = None
-    if method in ("PUT", "POST"):
-        body = await request.body()
-
+    body = await request.body() if request.method in ("PUT", "POST") else None
+    client = await http_client()
     try:
-        r = requests.request(method, url, data=body, headers={"Content-Type": "application/json"}, timeout=10)
-        return JSONResponse(r.json(), status_code=r.status_code)
-    except requests.RequestException:
-        raise HTTPException(502, "Bridge request failed")
+        r = await client.request(request.method, url, content=body, headers={"Content-Type": "application/json"})
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"Bridge error: {e}")
+    return json_or_502(r)
 
 
 # ─────────────────────────────────────────────────────────────
@@ -87,77 +115,70 @@ async def v1_proxy(path: str, request: Request) -> Any:
 async def v2_proxy(path: str, request: Request) -> Any:
     url = f"https://{bridge_ip()}/clip/v2/resource/{path}"
     headers = {"hue-application-key": v2_key(), "Content-Type": "application/json"}
-    method = request.method
-    body = None
-    if method in ("PUT", "POST"):
-        body = await request.body()
-
+    body = await request.body() if request.method in ("PUT", "POST") else None
+    client = await http_client()
     try:
-        r = requests.request(method, url, data=body, headers=headers, verify=False, timeout=10)
-        return JSONResponse(r.json(), status_code=r.status_code)
-    except requests.RequestException:
-        raise HTTPException(502, "Bridge request failed")
+        r = await client.request(request.method, url, content=body, headers=headers)
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"Bridge error: {e}")
+    return json_or_502(r)
 
 
 # ─────────────────────────────────────────────────────────────
-# Full bridge state (cached dump for initial load)
+# Full bridge state
 # ─────────────────────────────────────────────────────────────
 @app.get("/api/state")
 async def full_state() -> Any:
-    """Fetch all v1 resources in one round-trip set."""
+    """Fetch all v1 resources, plus per-scene lightstates and v2 entertainment.
+
+    GET /api/{token} returns every resource type in one round-trip but omits
+    scene lightstates, so those are fetched concurrently per-scene.
+    """
     token = v1_token()
     ip = bridge_ip()
-    resources = ["lights", "groups", "scenes", "rules", "sensors", "resourcelinks", "schedules"]
-    result: dict[str, Any] = {}
+    client = await http_client()
 
-    # Config + whitelist
     try:
-        r = requests.get(f"http://{ip}/api/{token}/config", timeout=10)
-        r.raise_for_status()
-        cfg = r.json()
-        if not isinstance(cfg, dict) or "error" in cfg:
-            raise HTTPException(502, "Bridge rejected the config request")
-        result["config"] = cfg
-        result["whitelist"] = cfg.get("whitelist", {})
-    except (requests.RequestException, ValueError):
-        raise HTTPException(502, "Could not load bridge config")
+        r = await client.get(f"http://{ip}/api/{token}")
+        data = r.json()
+    except (httpx.HTTPError, ValueError) as e:
+        raise HTTPException(502, f"Bridge error: {e}")
 
-    for res in resources:
-        try:
-            r = requests.get(f"http://{ip}/api/{token}/{res}", timeout=10)
-            r.raise_for_status()
-            data = r.json()
-            if not isinstance(data, dict) or "error" in data:
-                raise HTTPException(502, f"Bridge rejected the {res} request")
-            result[res] = data
-        except (requests.RequestException, ValueError):
-            raise HTTPException(502, f"Could not load bridge {res}")
+    resources = ["lights", "groups", "scenes", "rules", "sensors", "resourcelinks", "schedules"]
+    result: dict[str, Any] = {res: data.get(res, {}) for res in resources}
+    cfg = data.get("config", {})
+    result["config"] = cfg
+    result["whitelist"] = cfg.get("whitelist", {})
 
-    # Fetch scene lightstates (not included in list endpoint)
+    # Scene lightstates are only available per-scene — fetch concurrently.
+    # The bridge is a small embedded device; unbounded concurrency drops
+    # requests, so cap it with a semaphore.
     scenes = result.get("scenes", {})
-    for sid in list(scenes.keys())[:200]:  # fetch lightstates for all scenes (up to 200)
+    semaphore = asyncio.Semaphore(8)
+
+    async def scene_detail(sid: str) -> tuple[str, dict]:
         try:
-            r = requests.get(f"http://{ip}/api/{token}/scenes/{sid}", timeout=5)
+            async with semaphore:
+                r = await client.get(f"http://{ip}/api/{token}/scenes/{sid}")
             detail = r.json()
-            if isinstance(detail, dict) and "lightstates" in detail:
-                scenes[sid]["lightstates"] = detail["lightstates"]
-        except requests.RequestException:
-            pass
+        except (httpx.HTTPError, ValueError):
+            return sid, {}
+        return sid, detail if isinstance(detail, dict) else {}
+
+    details = await asyncio.gather(*(scene_detail(sid) for sid in list(scenes.keys())[:200]))
+    for sid, detail in details:
+        if "lightstates" in detail:
+            scenes[sid]["lightstates"] = detail["lightstates"]
 
     # v2 entertainment configurations
     try:
-        r = requests.get(
+        r = await client.get(
             f"https://{ip}/clip/v2/resource/entertainment_configuration",
-            headers={"hue-application-key": v2_key()}, verify=False, timeout=10,
+            headers={"hue-application-key": v2_key()},
         )
-        r.raise_for_status()
-        data = r.json()
-        if data.get("errors"):
-            raise ValueError("Bridge rejected Entertainment request")
-        result["entertainment_configurations"] = data["data"]
-    except (requests.RequestException, ValueError, KeyError):
+        result["entertainment_configurations"] = r.json().get("data", [])
+    except (httpx.HTTPError, ValueError):
         result["entertainment_configurations"] = []
-        result["entertainment_error"] = "Entertainment areas could not be loaded"
 
     return result
 
@@ -176,11 +197,14 @@ async def ha_service(domain: str, service: str, request: Request) -> Any:
 
     body = await request.json()
     url = f"{ha_url}/api/services/{domain}/{service}"
+    client = await http_client()
     try:
-        r = requests.post(url, json=body, headers={"Authorization": f"Bearer {ha_token}"}, timeout=10)
-        return JSONResponse(r.json() if r.headers.get("content-type", "").startswith("application/json") else {"status": "ok"}, status_code=r.status_code)
-    except requests.RequestException as e:
+        r = await client.post(url, json=body, headers={"Authorization": f"Bearer {ha_token}"})
+    except httpx.HTTPError as e:
         raise HTTPException(502, f"HA error: {e}")
+    if r.headers.get("content-type", "").startswith("application/json"):
+        return JSONResponse(r.json(), status_code=r.status_code)
+    return JSONResponse({"status": "ok"}, status_code=r.status_code)
 
 
 # ─────────────────────────────────────────────────────────────

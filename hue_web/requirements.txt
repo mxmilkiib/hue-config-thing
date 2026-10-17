@@ -1,0 +1,4 @@
+# Dependencies for the web UI server (server.py).
+fastapi
+uvicorn
+httpx
