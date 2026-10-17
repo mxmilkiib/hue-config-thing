@@ -7,10 +7,10 @@ The clientkey is needed for DTLS streaming on port 2100.
 
 import json
 import requests
-from pathlib import Path
 
-CONFIG_FILE = Path(__file__).parent / "bridge_token.json"
-BRIDGE_IP = json.loads(CONFIG_FILE.read_text()).get("ip", "192.168.1.251")
+from hue_config import CONFIG_FILE, bridge_ip
+
+BRIDGE_IP = bridge_ip()
 
 
 def main():

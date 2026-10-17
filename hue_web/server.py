@@ -77,11 +77,7 @@ def v2_key() -> str:
     return load_config().get("entertainment_token", v1_token())
 
 
-def client_key() -> str | None:
-    return load_config().get("clientkey")
-
-
-async def http_client() -> httpx.AsyncClient:
+def http_client() -> httpx.AsyncClient:
     return _client
 
 
@@ -100,7 +96,7 @@ def json_or_502(r: httpx.Response) -> JSONResponse:
 async def v1_proxy(path: str, request: Request) -> Any:
     url = f"http://{bridge_ip()}/api/{v1_token()}/{path}"
     body = await request.body() if request.method in ("PUT", "POST") else None
-    client = await http_client()
+    client = http_client()
     try:
         r = await client.request(request.method, url, content=body, headers={"Content-Type": "application/json"})
     except httpx.HTTPError as e:
@@ -116,7 +112,7 @@ async def v2_proxy(path: str, request: Request) -> Any:
     url = f"https://{bridge_ip()}/clip/v2/resource/{path}"
     headers = {"hue-application-key": v2_key(), "Content-Type": "application/json"}
     body = await request.body() if request.method in ("PUT", "POST") else None
-    client = await http_client()
+    client = http_client()
     try:
         r = await client.request(request.method, url, content=body, headers=headers)
     except httpx.HTTPError as e:
@@ -136,7 +132,7 @@ async def full_state() -> Any:
     """
     token = v1_token()
     ip = bridge_ip()
-    client = await http_client()
+    client = http_client()
 
     try:
         r = await client.get(f"http://{ip}/api/{token}")
@@ -197,7 +193,7 @@ async def ha_service(domain: str, service: str, request: Request) -> Any:
 
     body = await request.json()
     url = f"{ha_url}/api/services/{domain}/{service}"
-    client = await http_client()
+    client = http_client()
     try:
         r = await client.post(url, json=body, headers={"Authorization": f"Bearer {ha_token}"})
     except httpx.HTTPError as e:

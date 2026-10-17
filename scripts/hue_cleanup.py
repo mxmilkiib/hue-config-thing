@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 """Clean up bridge resources: remove whitelist entries and/or effects."""
 
-import json
 import sys
-from pathlib import Path
 from qhue import Bridge, QhueException
 
-CONFIG_FILE = Path(__file__).parent / "bridge_token.json"
-BRIDGE_IP = json.loads(CONFIG_FILE.read_text()).get("ip", "192.168.1.251")
+from hue_config import bridge_ip, load_token
+
+BRIDGE_IP = bridge_ip()
 
 
-def load_token():
-    return json.loads(CONFIG_FILE.read_text())["token"]
+def load_state(b: Bridge) -> dict:
+    """Fetch full bridge state (GET /api/{token}); whitelist lives under config."""
+    return b()
 
 
 def main():
@@ -22,8 +22,8 @@ def main():
 
     if action == "remove-whitelist":
         # Remove Google Home token
-        dump = json.loads((Path(__file__).parent / "dumps" / "latest.json").read_text())
-        whitelist = dump.get("whitelist", {})
+        state = load_state(b)
+        whitelist = state.get("config", {}).get("whitelist", {})
         gh_tokens = [t for t, info in whitelist.items()
                      if "actions-on-google" in info.get("name", "")]
 
@@ -42,12 +42,12 @@ def main():
     elif action == "show-effect":
         # Show details of a specific effect resourcelink
         rid = sys.argv[2]
-        dump = json.loads((Path(__file__).parent / "dumps" / "latest.json").read_text())
-        resourcelinks = dump.get("resourcelinks", {})
-        scenes = dump.get("scenes", {})
-        rules = dump.get("rules", {})
-        sensors = dump.get("sensors", {})
-        groups = dump.get("groups", {})
+        state = load_state(b)
+        resourcelinks = state.get("resourcelinks", {})
+        scenes = state.get("scenes", {})
+        rules = state.get("rules", {})
+        sensors = state.get("sensors", {})
+        groups = state.get("groups", {})
 
         rl = resourcelinks.get(rid)
         if not rl:
@@ -92,9 +92,8 @@ def main():
     elif action == "delete-effect":
         # Delete an effect: resourcelink + its scenes + rules + unique sensors
         rid = sys.argv[2]
-        dump = json.loads((Path(__file__).parent / "dumps" / "latest.json").read_text())
-        resourcelinks = dump.get("resourcelinks", {})
-        sensors = dump.get("sensors", {})
+        state = load_state(b)
+        resourcelinks = state.get("resourcelinks", {})
 
         rl = resourcelinks.get(rid)
         if not rl:

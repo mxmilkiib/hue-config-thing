@@ -2,11 +2,12 @@
 """Analyze the bridge dump and produce a human-readable audit report."""
 
 import json
-from pathlib import Path
 from collections import Counter, defaultdict
 
-DUMP = Path(__file__).parent / "dumps" / "latest.json"
-REPORT = Path(__file__).parent / "audit_report.md"
+from hue_config import DUMP_DIR, ROOT
+
+DUMP = DUMP_DIR / "latest.json"
+REPORT = ROOT / "audit_report.md"
 
 
 def main():

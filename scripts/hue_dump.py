@@ -4,22 +4,16 @@
 import json
 import sys
 from datetime import datetime
-from pathlib import Path
 
 from qhue import Bridge, QhueException
 
-CONFIG_FILE = Path(__file__).parent / "bridge_token.json"
-DUMP_DIR = Path(__file__).parent / "dumps"
+from hue_config import CONFIG_FILE, DUMP_DIR, bridge_ip
 
 # CLIP API is served on port 80 (http). The IP comes from bridge_token.json
 # when present; the fallback is used for initial registration.
-BRIDGE_IP = (
-    json.loads(CONFIG_FILE.read_text()).get("ip", "192.168.1.251")
-    if CONFIG_FILE.exists()
-    else "192.168.1.251"
-)
+BRIDGE_IP = bridge_ip()
 
-# Resources to dump, in order
+# Resources to dump, in order (whitelist is nested under config)
 RESOURCES = [
     "config",
     "lights",
@@ -29,7 +23,6 @@ RESOURCES = [
     "rules",
     "sensors",
     "resourcelinks",
-    "whitelist",
 ]
 
 
@@ -83,9 +76,6 @@ def main():
     dump = {}
     for res in RESOURCES:
         try:
-            if res == "whitelist":
-                # whitelist is nested under config
-                continue
             dump[res] = b.__getattr__(res)()
             print(f"  {res}: {len(dump[res]) if isinstance(dump[res], dict) else 'ok'}")
         except QhueException as e:
