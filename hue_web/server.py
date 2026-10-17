@@ -32,7 +32,7 @@ from typing import Any
 import httpx
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 CONFIG_FILE = Path(__file__).parent.parent / "bridge_token.json"
@@ -123,12 +123,35 @@ async def v2_proxy(path: str, request: Request) -> Any:
 # ─────────────────────────────────────────────────────────────
 # Full bridge state
 # ─────────────────────────────────────────────────────────────
+async def fetch_scene_lightstates(scenes: dict) -> dict[str, dict]:
+    """Fetch per-scene lightstates concurrently (capped — the bridge is a
+    small embedded device; unbounded concurrency drops requests)."""
+    token = v1_token()
+    ip = bridge_ip()
+    client = http_client()
+    semaphore = asyncio.Semaphore(8)
+
+    async def scene_detail(sid: str) -> tuple[str, dict]:
+        try:
+            async with semaphore:
+                r = await client.get(f"http://{ip}/api/{token}/scenes/{sid}")
+            detail = r.json()
+        except (httpx.HTTPError, ValueError):
+            return sid, {}
+        return sid, detail if isinstance(detail, dict) else {}
+
+    details = await asyncio.gather(*(scene_detail(sid) for sid in list(scenes.keys())[:200]))
+    return {sid: d["lightstates"] for sid, d in details if "lightstates" in d}
+
+
 @app.get("/api/state")
-async def full_state() -> Any:
+async def full_state(scene_details: bool = True) -> Any:
     """Fetch all v1 resources, plus per-scene lightstates and v2 entertainment.
 
     GET /api/{token} returns every resource type in one round-trip but omits
     scene lightstates, so those are fetched concurrently per-scene.
+    Pass ?scene_details=0 to skip them — the frontend then calls
+    /api/scene_lightstates separately for progressive loading.
     """
     token = v1_token()
     ip = bridge_ip()
@@ -146,25 +169,10 @@ async def full_state() -> Any:
     result["config"] = cfg
     result["whitelist"] = cfg.get("whitelist", {})
 
-    # Scene lightstates are only available per-scene — fetch concurrently.
-    # The bridge is a small embedded device; unbounded concurrency drops
-    # requests, so cap it with a semaphore.
     scenes = result.get("scenes", {})
-    semaphore = asyncio.Semaphore(8)
-
-    async def scene_detail(sid: str) -> tuple[str, dict]:
-        try:
-            async with semaphore:
-                r = await client.get(f"http://{ip}/api/{token}/scenes/{sid}")
-            detail = r.json()
-        except (httpx.HTTPError, ValueError):
-            return sid, {}
-        return sid, detail if isinstance(detail, dict) else {}
-
-    details = await asyncio.gather(*(scene_detail(sid) for sid in list(scenes.keys())[:200]))
-    for sid, detail in details:
-        if "lightstates" in detail:
-            scenes[sid]["lightstates"] = detail["lightstates"]
+    if scene_details:
+        for sid, lightstates in (await fetch_scene_lightstates(scenes)).items():
+            scenes[sid]["lightstates"] = lightstates
 
     # v2 entertainment configurations
     try:
@@ -173,10 +181,25 @@ async def full_state() -> Any:
             headers={"hue-application-key": v2_key()},
         )
         result["entertainment_configurations"] = r.json().get("data", [])
-    except (httpx.HTTPError, ValueError):
+    except (httpx.HTTPError, ValueError) as e:
         result["entertainment_configurations"] = []
+        result["entertainment_error"] = str(e)
 
     return result
+
+
+@app.get("/api/scene_lightstates")
+async def scene_lightstates() -> Any:
+    """Return {scene_id: lightstates} for all scenes (progressive loading)."""
+    token = v1_token()
+    ip = bridge_ip()
+    client = http_client()
+    try:
+        r = await client.get(f"http://{ip}/api/{token}/scenes")
+        scenes = r.json()
+    except (httpx.HTTPError, ValueError) as e:
+        raise HTTPException(502, f"Bridge error: {e}")
+    return await fetch_scene_lightstates(scenes)
 
 
 # ─────────────────────────────────────────────────────────────
@@ -201,6 +224,36 @@ async def ha_service(domain: str, service: str, request: Request) -> Any:
     if r.headers.get("content-type", "").startswith("application/json"):
         return JSONResponse(r.json(), status_code=r.status_code)
     return JSONResponse({"status": "ok"}, status_code=r.status_code)
+
+
+# ─────────────────────────────────────────────────────────────
+# Bridge v2 eventstream proxy (SSE)
+# ─────────────────────────────────────────────────────────────
+@app.get("/api/events")
+async def event_stream(request: Request):
+    """Stream the bridge's CLIP v2 eventstream to the frontend as SSE.
+
+    The bridge serves text/event-stream at /eventstream/clip/v2. We forward
+    only `data:` payload lines; the client applies light/group updates to
+    its local state without polling.
+    """
+    ip = bridge_ip()
+    headers = {"hue-application-key": v2_key(), "Accept": "text/event-stream"}
+
+    async def gen():
+        client = httpx.AsyncClient(verify=False, timeout=None)
+        try:
+            async with client.stream("GET", f"https://{ip}/eventstream/clip/v2", headers=headers) as r:
+                async for line in r.aiter_lines():
+                    if await request.is_disconnected():
+                        break
+                    if line.startswith("data:"):
+                        yield f"{line}\n\n"
+        finally:
+            await client.aclose()
+
+    return StreamingResponse(gen(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 # ─────────────────────────────────────────────────────────────

@@ -77,6 +77,8 @@ input[type=range] { padding: 0; border: none; background: none; }
 .btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
 .btn.danger:hover { opacity: 0.85; }
 .btn.sm { padding: 4px 9px; font-size: 12px; }
+.btn:disabled { opacity: 0.5; cursor: default; }
+[data-kb]:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
 .badge { display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: 10px; font-weight: 600; }
 .badge.blue { background: rgba(59,130,246,0.2); color: #60a5fa; }
 .badge.green { background: rgba(34,197,94,0.2); color: #4ade80; }
@@ -465,7 +467,6 @@ input[type=range]:disabled::-moz-range-thumb { opacity: 0.4; }
 // =============================================================================
 
 let state = {};             // full bridge snapshot (lights, groups, scenes, ...)
-let currentTab = 'overview'; // active tab id
 const NAV_SECTIONS = [
   { id: 'overview', label: 'Overview', views: [['overview', 'Overview']] },
   { id: 'devices', label: 'Devices', views: [['remotes', 'Remotes'], ['sensors', 'Sensors']] },
@@ -475,19 +476,35 @@ const NAV_SECTIONS = [
 ];
 const _lastSectionView = {};
 const CACHE_KEY = 'hue_config_state';
+const VALID_TABS = new Set(['overview', 'remotes', 'sensors', 'rules', 'resourcelinks', 'whitelist', 'entertainment', 'cleanup']);
+let currentTab = (() => { const t = location.hash.slice(1); return VALID_TABS.has(t) ? t : 'overview'; })();
 
 // ─────────────────────────────────────────────────────────────
 // API helpers — thin wrappers over fetch() for the backend proxies.
 // v1* functions target the bridge CLIP v1 API via /api/v1/*.
 // v2* functions target the bridge CLIP v2 API via /api/v2/* (HTTPS, hue-application-key).
+// Identical mutating requests already in flight are deduplicated — a fast
+// double-click on a Delete/Save button collapses into the first call.
 // ─────────────────────────────────────────────────────────────
+const _inflightReqs = new Map();
 async function api(path, opts = {}) {
-  const r = await fetch(path, opts);
-  const result = await r.json();
-  if (!r.ok) throw new Error(result.detail || `${r.status}: ${JSON.stringify(result)}`);
-  const errors = Array.isArray(result) ? result.filter(item => item.error).map(item => item.error) : result.errors || (result.error ? [result.error] : []);
-  if (errors.length) throw new Error(errors.map(error => error.description || JSON.stringify(error)).join('; '));
-  return result;
+  const method = (opts.method || 'GET').toUpperCase();
+  const dedupKey = method === 'GET' ? null : `${method} ${path} ${opts.body || ''}`;
+  if (dedupKey && _inflightReqs.has(dedupKey)) return _inflightReqs.get(dedupKey);
+  const p = (async () => {
+    const r = await fetch(path, opts);
+    const result = await r.json();
+    if (!r.ok) throw new Error(result.detail || `${r.status}: ${JSON.stringify(result)}`);
+    const errors = Array.isArray(result) ? result.filter(item => item.error).map(item => item.error) : result.errors || (result.error ? [result.error] : []);
+    if (errors.length) throw new Error(errors.map(error => error.description || JSON.stringify(error)).join('; '));
+    clearError();
+    return result;
+  })();
+  if (dedupKey) {
+    _inflightReqs.set(dedupKey, p);
+    p.catch(() => {}).finally(() => _inflightReqs.delete(dedupKey));
+  }
+  return p;
 }
 async function v1Put(path, body) { return api(`/api/v1/${path}`, { method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) }); }
 async function v1Post(path, body) { return (await api(`/api/v1/${path}`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) }))[0]; }
@@ -498,16 +515,19 @@ async function v2Delete(path) { return api(`/api/v2/${path}`, { method: 'DELETE'
 
 // ─────────────────────────────────────────────────────────────
 // State loading with localStorage cache.
-// On load: render from cache immediately (if fresh), then fetch /api/state
-// for the authoritative snapshot. rebuildRlSceneRefs() must run after every
-// state assignment so scene classification sees current resourcelink data.
+// On load: render from cache immediately (any age — it is always replaced
+// by the fresh fetch moments later, and its age is shown in the header),
+// then fetch /api/state for the authoritative snapshot. Scene lightstates
+// load progressively afterwards so first paint isn't blocked by ~86
+// per-scene requests. rebuildRlSceneRefs() must run after every state
+// assignment so scene classification sees current resourcelink data.
 // ─────────────────────────────────────────────────────────────
 function loadCache() {
   try {
     const raw = localStorage.getItem(CACHE_KEY);
     if (!raw) return null;
     const cached = JSON.parse(raw);
-    return cached.state; // always return cached state regardless of age
+    return { data: cached.state, ts: cached.ts || 0 };
   } catch { return null; }
 }
 
@@ -564,31 +584,74 @@ function saveSceneOrder(sceneIds) {
 }
 
 let _stateRequest = 0;
+let _lastFreshLoad = 0;
+let _noticeTimer = null;
+let _toastTimer = null;
+
 function showError(error) {
   const notice = document.getElementById('notice');
   notice.textContent = `Bridge error: ${error.message || error}`;
   notice.classList.add('visible');
+  clearTimeout(_noticeTimer);
+  _noticeTimer = setTimeout(() => notice.classList.remove('visible'), 8000);
+}
+
+function clearError() {
+  clearTimeout(_noticeTimer);
+  document.getElementById('notice').classList.remove('visible');
+}
+
+// showToast: unified feedback strip for mutations. kind: 'saving' stays until
+// replaced; 'done', 'error', 'idle' auto-dismiss after `timeout` ms.
+function showToast(message, kind = 'done', timeout = 5000) {
+  clearTimeout(_toastTimer);
+  const el = document.getElementById('save-status');
+  el.textContent = message;
+  el.className = `visible ${kind}`;
+  if (kind !== 'saving') _toastTimer = setTimeout(() => el.classList.remove('visible'), timeout);
+}
+
+function fmtAge(ts) {
+  const s = Math.floor((Date.now() - ts) / 1000);
+  if (s < 60) return `${s}s ago`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 48) return `${h}h ago`;
+  return `${Math.floor(h / 24)}d ago`;
+}
+
+// commitState: after mutating `state` locally (optimistic edits/deletes),
+// persist the cache, rebuild derived indexes, and re-render everything.
+function commitState() {
+  saveCache(state);
+  reconcileButtonConfigs();
+  rebuildRlSceneRefs();
+  rebuildRlAnimGroups();
+  updateHeader();
+  renderTab();
 }
 
 async function loadState() {
   const request = ++_stateRequest;
   const cached = !Object.keys(state).length && loadCache();
   if (cached) {
-    state = cached;
+    state = cached.data;
     const er = loadExpandedRemotes();
     if (er != null) _expandedRemotes = er;
     rebuildRlSceneRefs();
     rebuildRlAnimGroups();
     updateHeader();
-    document.getElementById('last-refresh').textContent = 'Cached snapshot';
+    document.getElementById('last-refresh').textContent = cached.ts ? `Cached ${fmtAge(cached.ts)}` : 'Cached snapshot';
     renderTab();
   } else if (!Object.keys(state).length) {
     document.getElementById('content').innerHTML = '<div id="loading">Loading bridge state...</div>';
   }
   try {
-    const fresh = await api('/api/state');
+    const fresh = await api('/api/state?scene_details=0');
     if (request !== _stateRequest) return;
     state = fresh;
+    _lastFreshLoad = Date.now();
     saveCache(state);
     const er = loadExpandedRemotes();
     if (er != null) _expandedRemotes = er;
@@ -596,8 +659,19 @@ async function loadState() {
     rebuildRlSceneRefs();
     rebuildRlAnimGroups();
     updateHeader();
-    document.getElementById('notice').classList.remove('visible');
+    clearError();
     renderTab();
+    startEventStream();
+    // Progressive enhancement: scene lightstates (color previews) arrive
+    // after first paint and merge in without blocking interactivity.
+    api('/api/scene_lightstates').then(map => {
+      if (request !== _stateRequest) return;
+      for (const [sid, ls] of Object.entries(map)) {
+        if (state.scenes?.[sid]) state.scenes[sid].lightstates = ls;
+      }
+      saveCache(state);
+      renderTab();
+    }).catch(() => {});
   } catch (e) {
     if (request !== _stateRequest) return;
     showError(e);
@@ -606,6 +680,20 @@ async function loadState() {
   }
 }
 window.addEventListener('unhandledrejection', e => { showError(e.reason); e.preventDefault(); });
+
+// Re-sync when the tab regains focus after being away for a while.
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && Date.now() - _lastFreshLoad > 60000) loadState();
+});
+
+// Keyboard activation for clickable non-button elements marked data-kb.
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  const el = e.target.closest?.('[data-kb]');
+  if (!el) return;
+  e.preventDefault();
+  el.click();
+});
 
 function updateHeader() {
   const detailsOpen = document.querySelector('#header-body details')?.open;
@@ -652,13 +740,13 @@ function updateHeader() {
     <details>
       <summary>Resource details</summary>
       <div class="stat-bar" style="margin:8px 0 0">
-        <div class="stat-item" onclick="switchTab('overview')"><div class="num">${counts.lights}</div><div class="label">${lightsOn} on</div></div>
-        <div class="stat-item" onclick="switchTab('overview')"><div class="num">${counts.groups}</div><div class="label">Rooms</div></div>
-        <div class="stat-item" onclick="switchTab('overview')"><div class="num">${counts.scenes}</div><div class="label">Scenes</div></div>
-        <div class="stat-item ${ruleClass}" onclick="switchTab('rules')"><div class="num">${counts.rules}/${ruleLimit}</div><div class="label">Rules</div></div>
-        <div class="stat-item" onclick="switchTab('remotes')"><div class="num">${remotes.length}</div><div class="label">Remotes</div></div>
-        <div class="stat-item" onclick="switchTab('sensors')"><div class="num">${counts.sensors}</div><div class="label">Sensors</div></div>
-        <div class="stat-item" onclick="switchTab('entertainment')"><div class="num">${counts.entertainment}</div><div class="label">Ent. Areas</div></div>
+        <div class="stat-item" tabindex="0" data-kb role="button" onclick="switchTab('overview')"><div class="num">${counts.lights}</div><div class="label">${lightsOn} on</div></div>
+        <div class="stat-item" tabindex="0" data-kb role="button" onclick="switchTab('overview')"><div class="num">${counts.groups}</div><div class="label">Rooms</div></div>
+        <div class="stat-item" tabindex="0" data-kb role="button" onclick="switchTab('overview')"><div class="num">${counts.scenes}</div><div class="label">Scenes</div></div>
+        <div class="stat-item ${ruleClass}" tabindex="0" data-kb role="button" onclick="switchTab('rules')"><div class="num">${counts.rules}/${ruleLimit}</div><div class="label">Rules</div></div>
+        <div class="stat-item" tabindex="0" data-kb role="button" onclick="switchTab('remotes')"><div class="num">${remotes.length}</div><div class="label">Remotes</div></div>
+        <div class="stat-item" tabindex="0" data-kb role="button" onclick="switchTab('sensors')"><div class="num">${counts.sensors}</div><div class="label">Sensors</div></div>
+        <div class="stat-item" tabindex="0" data-kb role="button" onclick="switchTab('entertainment')"><div class="num">${counts.entertainment}</div><div class="label">Ent. Areas</div></div>
       </div>
       <div class="section-row">
         ${dashSection('rules', 'Rules', counts.rules, `${rulePct}% (${ruleCount}/${ruleLimit})`, renderRulesPreview(ruleCount, rulePct, ruleClass))}
@@ -699,13 +787,20 @@ function switchSection(id) {
   switchTab(_lastSectionView[id] || section.views[0][0]);
 }
 
-function switchTab(tab) {
+function switchTab(tab, updateHash = true) {
   currentTab = tab;
   _lastSectionView[activeSection().id] = tab;
+  if (updateHash && location.hash.slice(1) !== tab) location.hash = tab;
   renderNavigation();
   updateTabLabel();
   renderTab();
 }
+
+// Back/forward navigation via the tab hash.
+window.addEventListener('hashchange', () => {
+  const t = location.hash.slice(1);
+  if (VALID_TABS.has(t) && t !== currentTab) switchTab(t, false);
+});
 
 function renderTab() {
   const c = document.getElementById('content');
@@ -733,33 +828,24 @@ function renderTab() {
 // ─────────────────────────────────────────────────────────────
 let _dragData = null;
 let _buttonDropSaving = false;
-let _saveStatusTimer = null;
-
-function setButtonSaveStatus(message, kind) {
-  clearTimeout(_saveStatusTimer);
-  const status = document.getElementById('save-status');
-  status.textContent = message;
-  status.className = `visible ${kind}`;
-  if (kind !== 'saving') _saveStatusTimer = setTimeout(() => status.classList.remove('visible'), 5000);
-}
 
 async function saveDroppedScene(zone, remoteId, btnNum, sceneId, eventCode, cycleIdx) {
   if (_buttonDropSaving) return;
   _buttonDropSaving = true;
   zone.classList.add('saving');
   zone.setAttribute('aria-busy', 'true');
-  document.getElementById('notice').classList.remove('visible');
+  clearError();
   const evCode = eventCode ?? evCodeFor(btnNum, SHORT_RELEASE);
   const target = `${state.sensors?.[remoteId]?.name || remoteId} ${BUTTON_NAMES[btnNum] || `Button ${btnNum}`} ${EVENT_NAMES[evTypeOf(evCode)] || evCode}`;
-  setButtonSaveStatus(`Saving to ${target}...`, 'saving');
+  showToast(`Saving to ${target}...`, 'saving');
   try {
     const changed = cycleIdx != null
       ? await dropSceneOnCycleStep(remoteId, btnNum, sceneId, cycleIdx, eventCode)
       : await dropSceneOnButton(remoteId, btnNum, sceneId, eventCode);
-    setButtonSaveStatus(changed === false ? 'No changes made.' : `Saved to ${target}.`, changed === false ? 'idle' : 'done');
+    showToast(changed === false ? 'No changes made.' : `Saved to ${target}.`, changed === false ? 'idle' : 'done');
   } catch (error) {
     showError(error);
-    setButtonSaveStatus(`Save failed for ${target}.`, 'error');
+    showToast(`Save failed for ${target}.`, 'error');
   } finally {
     _buttonDropSaving = false;
     zone.classList.remove('saving');
@@ -980,15 +1066,15 @@ function renderLightCard(id, l) {
     <div class="color-bar" style="background:${color}"></div>
     <div class="row1">
       <span class="name" title="${escapeHtml(l.name)}">${escapeHtml(l.name)}</span>
-      <span class="light-power${on?' on':''}" onclick="event.stopPropagation();toggleLight(${id})" title="${on?'Turn off':'Turn on'}">&#x23FB;</span>
-      <button class="btn sm" onclick="editLight(${id})" title="Configure" style="padding:2px" onclick="event.stopPropagation()">
+      <span class="light-power${on?' on':''}" tabindex="0" data-kb role="button" onclick="event.stopPropagation();toggleLight(${id})" title="${on?'Turn off':'Turn on'}">&#x23FB;</span>
+      <button class="btn sm" onclick="event.stopPropagation(); editLight(${id})" title="Configure" style="padding:2px">
         <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/><path d="M8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.4 1.4M11.6 11.6L13 13M3 13l1.4-1.4M11.6 4.4L13 3"/><circle cx="8" cy="8" r="2.5"/></svg>
       </button>
     </div>
     <div class="row2">
       <span class="info">${bri}%</span>
       <input type="range" min="0" max="254" value="${l.state?.bri||0}"
-        oninput="onBriInput(${id}, this.value)"
+        oninput="onBriInput(this, ${id}, this.value)"
         onchange="onBriCommit(${id}, this.value)"
         ${on ? '' : 'disabled'}
         style="--thumb-color:${color}">
@@ -1226,7 +1312,7 @@ function animGroupCard(group, gid) {
     const s = scenes[sid];
     if (!s) return '';
     const colors = sceneColors(s);
-    return `<div class="scene-card kind-he-anim" style="min-width:100px" onclick="event.stopPropagation(); recallSceneToRoom('${sid}','${gid}')">
+    return `<div class="scene-card kind-he-anim" style="min-width:100px" tabindex="0" data-kb role="button" onclick="event.stopPropagation(); recallSceneToRoom('${sid}','${gid}')">
       <span class="kind-label"><span class="kind-dot"></span><span>Animation</span></span>
       ${colors}
       <div class="separator"></div>
@@ -1234,7 +1320,7 @@ function animGroupCard(group, gid) {
       <div class="meta"><span class="muted">Step ${i + 1}/${group.sceneIds.length}</span></div>
     </div>`;
   }).join('');
-  return `<div class="anim-group${isPlaying ? ' playing' : ''}" id="anim-group-${group.id}" onclick="toggleAnimGroup('${group.id}', '${gid}')">
+  return `<div class="anim-group${isPlaying ? ' playing' : ''}" id="anim-group-${group.id}" tabindex="0" data-kb role="button" onclick="toggleAnimGroup('${group.id}', '${gid}')">
     <span class="kind-label" style="font-size:9px;color:var(--text-dim);font-weight:600;text-transform:uppercase;letter-spacing:0.3px;margin-bottom:2px;display:flex;align-items:center;gap:0"><span class="kind-dot" style="background:#f6b26b"></span><span style="margin-left:6px">Animation</span></span>
     ${animGroupColors(group)}
     <div class="anim-sep"></div>
@@ -1375,15 +1461,19 @@ async function deleteHeEffectScenes() {
     if (classifyScene(sid, s) === 'he-effect') heEffectIds.push(sid);
   }
   if (!heEffectIds.length) {
-    alert('No HE Effect scenes found on the bridge.');
+    showToast('No HE Effect scenes found on the bridge.', 'idle');
     return;
   }
-  const names = heEffectIds.map(sid => `  - ${scenes[sid].name || sid}`).join('\n');
-  if (!confirm(`Delete ${heEffectIds.length} HE Effect scene(s) from the bridge?\n\n${names}`)) return;
+  const names = heEffectIds.map(sid => `- ${scenes[sid].name || sid}`).join('\n');
+  if (!(await confirmDialog(`Delete ${heEffectIds.length} HE Effect scene(s) from the bridge?\n\n${names}`))) return;
+  showToast(`Deleting ${heEffectIds.length} scene(s)...`, 'saving');
+  let deleted = 0;
   for (const sid of heEffectIds) {
-    try { await v1Delete(`scenes/${sid}`); } catch (e) { console.warn(`Failed to delete scene ${sid}:`, e); }
+    try { await v1Delete(`scenes/${sid}`); delete state.scenes[sid]; deleted++; }
+    catch (e) { console.warn(`Failed to delete scene ${sid}:`, e); }
   }
-  loadState();
+  commitState();
+  showToast(`Deleted ${deleted} HE Effect scene(s).`, 'done');
 }
 
 // builtinSceneForRoom: finds the builtin scene variant that belongs to the
@@ -1493,7 +1583,7 @@ function sceneCardForPalette(p, gid) {
   const isAnim = !!_animations[animKey];
   const selected = _selectedScenes[gid] === p.id;
   const kind = 'palette';
-  return `<div class="scene-card draggable kind-${kind}${selected?' selected':''}" draggable="true" data-scene-id="${p.id}" onclick="applyPalette('${p.id}','${gid}')">
+  return `<div class="scene-card draggable kind-${kind}${selected?' selected':''}" draggable="true" data-scene-id="${p.id}" tabindex="0" data-kb role="button" onclick="applyPalette('${p.id}','${gid}')">
     <span class="kind-label"><span class="kind-dot"></span><span>${KIND_LABELS[kind]}</span></span>
     <div class="colors">${segs}</div>
     <span class="name" title="${escapeHtml(p.name)}">${escapeHtml(p.name)}</span>
@@ -1543,7 +1633,7 @@ function sceneCardForSequence(seq, gid) {
   }).join('');
   const selected = _selectedScenes[gid] === seq.id;
   const stepCount = (seq.sceneIds || []).length;
-  return `<div class="scene-card draggable kind-${kind}${selected?' selected':''}" draggable="true" data-scene-id="${seq.id}" onclick="applySequence('${seq.id}','${gid}')">
+  return `<div class="scene-card draggable kind-${kind}${selected?' selected':''}" draggable="true" data-scene-id="${seq.id}" tabindex="0" data-kb role="button" onclick="applySequence('${seq.id}','${gid}')">
     <span class="kind-label"><span class="kind-dot"></span><span>${KIND_LABELS[kind]} &middot; ${stepCount} steps</span></span>
     <div class="colors">${segs}</div>
     <span class="name" title="${escapeHtml(seq.name)}">${escapeHtml(seq.name)}</span>
@@ -1590,7 +1680,7 @@ function editSequence(seqId) {
     return `<div class="cycle-list-item sequence-step" draggable="true" data-seq-idx="${idx}">
       <span class="muted">${idx + 1}.</span>
       <span class="pill">${sname}</span>
-      <span class="cycle-remove" onclick="seqRemoveScene(${idx})" style="cursor:pointer;color:var(--danger)">&times;</span>
+      <span class="cycle-remove" tabindex="0" data-kb role="button" onclick="seqRemoveScene(${idx})" style="cursor:pointer;color:var(--danger)">&times;</span>
     </div>`;
   }).join('');
 
@@ -1686,7 +1776,7 @@ function seqRenderEditList() {
     return `<div class="cycle-list-item sequence-step" draggable="true" data-seq-idx="${idx}">
       <span class="muted">${idx + 1}.</span>
       <span class="pill">${sname}</span>
-      <span class="cycle-remove" onclick="seqRemoveScene(${idx})" style="cursor:pointer;color:var(--danger)">&times;</span>
+      <span class="cycle-remove" tabindex="0" data-kb role="button" onclick="seqRemoveScene(${idx})" style="cursor:pointer;color:var(--danger)">&times;</span>
     </div>`;
   }).join('');
 }
@@ -1711,10 +1801,10 @@ function seqSave(existingId) {
   renderTab();
 }
 
-function deleteSequencePrompt(id) {
+async function deleteSequencePrompt(id) {
   const seq = getSequence(id);
   if (!seq) return;
-  if (!confirm(`Delete sequence "${seq.name}"?`)) return;
+  if (!(await confirmDialog(`Delete sequence "${seq.name}"?`))) return;
   deleteSequence(id);
   renderTab();
 }
@@ -1758,7 +1848,7 @@ function sceneCardForRoom(id, s, gid) {
   const animKey = `scene_${id}_${gid}`;
   const isAnim = !!_animations[animKey];
   const selected = _selectedScenes[gid] === id;
-  return `<div class="scene-card draggable kind-${kind}${selected?' selected':''}" draggable="true" data-scene-id="${id}" onclick="recallSceneToRoom('${id}','${gid}')">
+  return `<div class="scene-card draggable kind-${kind}${selected?' selected':''}" draggable="true" data-scene-id="${id}" tabindex="0" data-kb role="button" onclick="recallSceneToRoom('${id}','${gid}')">
     <span class="kind-label"><span class="kind-dot"></span><span>${KIND_LABELS[kind] || 'Scene'}</span></span>
     ${sceneColors(displayScene)}
     <span class="name" title="${escapeHtml(s.name||'?')}">${escapeHtml(s.name || '?')}</span>
@@ -1991,9 +2081,9 @@ async function setGroup(gid, body) {
 }
 
 let _briTimers = {};
-function onBriInput(id, val) {
-  const el = document.querySelector(`#dash-lights .light-card:nth-child(${parseInt(id)}) .info`);
-  if (el) el.textContent = el.textContent.replace(/\d+%/, `${Math.round(val/254*100)}%`);
+function onBriInput(el, id, val) {
+  const info = el.closest('.light-card')?.querySelector('.info');
+  if (info) info.textContent = `${Math.round(val/254*100)}%`;
 }
 function onBriCommit(id, val) {
   clearTimeout(_briTimers[id]);
@@ -2163,11 +2253,13 @@ function exportState() {
 
 async function allOff() {
   await v1Put('groups/0/action', { on: false });
-  loadState();
+  for (const l of Object.values(state.lights || {})) if (l.state) l.state.on = false;
+  commitState();
 }
 async function allOn() {
   await v1Put('groups/0/action', { on: true });
-  loadState();
+  for (const l of Object.values(state.lights || {})) if (l.state) l.state.on = true;
+  commitState();
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -2267,8 +2359,13 @@ async function saveLight(id) {
   const y = parseFloat(document.getElementById('dlg-y').value);
   await v1Put(`lights/${id}`, { name });
   await v1Put(`lights/${id}/state`, { bri, ct, xy: [x, y] });
+  const l = state.lights?.[id];
+  if (l) {
+    l.name = name;
+    if (l.state) { l.state.on = bri > 0; l.state.bri = bri; l.state.ct = ct; l.state.xy = [x, y]; l.state.colormode = 'xy'; }
+  }
   closeDialog();
-  loadState();
+  commitState();
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -2321,8 +2418,8 @@ function groupAction(id) {
   showDialog(`
     <h2>Control: ${escapeHtml(g.name)}</h2>
     <div class="row" style="margin-bottom:12px">
-      <button class="btn primary" onclick="v1Put('groups/${id}/action',{on:true}).then(loadState)">On</button>
-      <button class="btn" onclick="v1Put('groups/${id}/action',{on:false}).then(loadState)">Off</button>
+      <button class="btn primary" onclick="setGroup(${id},{on:true})">On</button>
+      <button class="btn" onclick="setGroup(${id},{on:false})">Off</button>
     </div>
     <div class="form-row"><label>Brightness (0-254)</label>
       <input id="dlg-bri" type="range" min="0" max="254" value="${g.action?.bri||128}" oninput="document.getElementById('bri-val').textContent=this.value">
@@ -2343,8 +2440,17 @@ async function applyGroupAction(id) {
   const bri = parseInt(document.getElementById('dlg-bri').value);
   const ct = parseInt(document.getElementById('dlg-ct').value);
   await v1Put(`groups/${id}/action`, { bri, ct, on: true });
+  const g = state.groups?.[id];
+  if (g) for (const lid of (g.lights || [])) {
+    if (state.lights?.[lid]?.state) {
+      state.lights[lid].state.on = true;
+      state.lights[lid].state.bri = bri;
+      state.lights[lid].state.ct = ct;
+      state.lights[lid].state.colormode = 'ct';
+    }
+  }
   closeDialog();
-  loadState();
+  commitState();
 }
 
 function editGroup(id) {
@@ -2367,8 +2473,10 @@ async function saveGroup(id) {
   const name = document.getElementById('dlg-name').value;
   const lights = [...document.querySelectorAll('.dialog input[type=checkbox]:checked')].map(cb => cb.value);
   await v1Put(`groups/${id}`, { name, lights });
+  const g = state.groups?.[id];
+  if (g) { g.name = name; g.lights = lights; }
   closeDialog();
-  loadState();
+  commitState();
 }
 
 function createGroup() {
@@ -2393,16 +2501,26 @@ async function doCreateGroup() {
   const type = document.getElementById('dlg-type').value;
   const cls = document.getElementById('dlg-class').value;
   const lights = [...document.querySelectorAll('.dialog input[type=checkbox]:checked')].map(cb => cb.value);
-  await v1Post('groups', { name, type, class: cls, lights });
-  closeDialog();
-  loadState();
+  const resp = await v1Post('groups', { name, type, class: cls, lights });
+  const newId = resp?.success?.id;
+  if (newId) {
+    state.groups[newId] = { name, type, class: cls, lights, action: { on: false }, state: { all_on: false, any_on: false } };
+    closeDialog();
+    commitState();
+  } else {
+    closeDialog();
+    loadState();
+  }
 }
 
 async function deleteGroup(id) {
   const g = state.groups[id];
-  if (!confirm(`Delete group "${g.name}" (id ${id})?`)) return;
+  if (!(await confirmDialog(`Delete group "${g.name}" (id ${id})?`))) return;
   await v1Delete(`groups/${id}`);
-  loadState();
+  delete state.groups[id];
+  if (String(_selectedRoom) === String(id)) _selectedRoom = null;
+  commitState();
+  showToast(`Deleted group "${g.name}".`, 'done');
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -2418,7 +2536,7 @@ function sceneCardFull(id, s, rlSceneRefs) {
   const ownerBadge = owner === 'hidden/rl' ? '<span class="badge amber">hidden</span>' :
     owner !== 'groupscene' && owner !== 'lightscene' ? `<span class="badge blue">${owner}</span>` :
     `<span class="badge gray">${owner}</span>`;
-  return `<div class="scene-card" onclick="recallScene('${id}')">
+  return `<div class="scene-card" tabindex="0" data-kb role="button" onclick="recallScene('${id}')">
     ${sceneColors(s)}
     <span class="name" title="${escapeHtml(s.name||'?')}">${escapeHtml(s.name || '?')}</span>
     <div class="meta">${ownerBadge}</div>
@@ -2489,17 +2607,20 @@ async function saveScene(gid) {
     }
   }
   const body = { name, type: 'GroupScene', group: gid, lights, lightstates };
-  const result = await v1Post('scenes', body);
+  const resp = await v1Post('scenes', body);
+  const newId = resp?.success?.id;
+  if (newId) state.scenes[newId] = { ...body, storelightstate: true };
   closeDialog();
-  // Reload to get the new scene with its ID
-  loadState();
+  commitState();
 }
 
 async function deleteScene(id) {
   const s = state.scenes[id];
-  if (!confirm(`Delete scene "${s.name}" (id ${id})?`)) return;
+  if (!(await confirmDialog(`Delete scene "${s.name}" (id ${id})?`))) return;
   await v1Delete(`scenes/${id}`);
-  loadState();
+  delete state.scenes[id];
+  commitState();
+  showToast(`Deleted scene "${s.name}".`, 'done');
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -2828,7 +2949,7 @@ function renderRemoteAccordion() {
           <div class="btn-header">
             <span class="btn-name">${btnName}</span>
             ${cfgBadge}
-            ${allEvCfgs.map(c => `<span class="btn-cfg-badge" title="${EVENT_NAMES[evTypeOf(c.evCode)] || c.evCode}">${c.cfg.mode}:${EVENT_NAMES[evTypeOf(c.evCode)] || c.evCode}<span class="cfg-clear" onclick="event.stopPropagation();clearButtonConfig('${id}', ${btnNum}, ${c.evCode})" title="Clear">&times;</span></span>`).join('')}
+            ${allEvCfgs.map(c => `<span class="btn-cfg-badge" title="${EVENT_NAMES[evTypeOf(c.evCode)] || c.evCode}">${c.cfg.mode}:${EVENT_NAMES[evTypeOf(c.evCode)] || c.evCode}<span class="cfg-clear" tabindex="0" data-kb role="button" onclick="event.stopPropagation();clearButtonConfig('${id}', ${btnNum}, ${c.evCode})" title="Clear">&times;</span></span>`).join('')}
             ${!hasAnyCfg && eventRows.length === 0 ? '<span class="btn-drop-hint">drag scene here</span>' : ''}
             <span class="btn-actions"><button class="btn sm" onclick="configureButton('${id}', ${btnNum})">Config</button>${cfg ? `<button class="btn sm danger" onclick="clearButtonConfig('${id}', ${btnNum})">Clear</button>` : ''}</span>
           </div>
@@ -2842,7 +2963,7 @@ function renderRemoteAccordion() {
     }
 
     return `<div class="holon remote-accordion-item${selected ? ' expanded' : ''}" id="remote-${id}">
-      <div class="holon-header" onclick="selectRemote('${id}')" style="cursor:pointer">
+      <div class="holon-header" tabindex="0" data-kb role="button" onclick="selectRemote('${id}')" style="cursor:pointer">
         <svg class="chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" style="transition:transform 0.15s;${selected ? 'transform:rotate(90deg);' : ''}"><path d="M4 2 L8 6 L4 10"/></svg>
         <span class="name">${escapeHtml(s.name)}</span>
         <span class="muted" style="font-size:10px">${inputs.length} btns${configured ? `, ${configured} cfg` : ''}</span>
@@ -2880,8 +3001,11 @@ async function dropSceneOnLight(lightId, sceneId) {
     // to its group as a fallback
     if (s.group) {
       await v1Put(`groups/${s.group}/action`, { scene: sceneId });
+      for (const [lid, st] of Object.entries(s.lightstates || {})) {
+        if (state.lights?.[lid]?.state) Object.assign(state.lights[lid].state, st);
+      }
     }
-    loadState();
+    commitState();
     return;
   }
   const body = {};
@@ -2893,7 +3017,7 @@ async function dropSceneOnLight(lightId, sceneId) {
   if (ls.sat != null) body.sat = ls.sat;
   await v1Put(`lights/${lightId}/state`, body);
   if (state.lights?.[lightId]?.state) Object.assign(state.lights[lightId].state, body);
-  loadState();
+  commitState();
 }
 
 // dropSceneOnRoom: recalls a scene to a room/group.
@@ -2930,7 +3054,7 @@ function sequenceScenesForRoom(sceneIds, gid) {
     return roomScene && (!roomScene.group || String(roomScene.group) === String(gid)) ? roomId : null;
   });
   if (ids.some(id => !id)) {
-    alert('Switch cycles require bridge scenes for the selected room. Local palettes and scenes from other rooms cannot be assigned.');
+    showToast('Switch cycles require bridge scenes for the selected room. Local palettes and scenes from other rooms cannot be assigned.', 'error');
     return null;
   }
   return ids;
@@ -3002,7 +3126,7 @@ async function convertToCycle(remoteId, btnNum, eventCode) {
   });
   if (!evRules.length) return;
   const confirmMsg = `Delete ${evRules.length} existing rule(s) on ${s.name} ${btnName} (${EVENT_NAMES[evTypeOf(eventCode)] || 'event'}) so scenes can be dragged in to build a cycle?`;
-  if (!confirm(confirmMsg)) return;
+  if (!(await confirmDialog(confirmMsg))) return;
   for (const r of evRules) {
     try { await v1Delete(`rules/${r.id}`); } catch (e) { console.warn(`Failed to delete rule ${r.id}:`, e); }
   }
@@ -3125,7 +3249,7 @@ function renderRemote(id, s) {
       const actionHtml = actionDescs.length ? actionDescs.map(d =>
         `<div style="font-size:10px;color:var(--text-dim);margin-top:2px;padding-left:10px;border-left:1px solid var(--border)">${d}</div>`
       ).join('') : '';
-      return `<div class="event-row" onclick="showButtonRules(${id}, ${evCode})" style="cursor:pointer">
+      return `<div class="event-row" tabindex="0" data-kb role="button" onclick="showButtonRules(${id}, ${evCode})" style="cursor:pointer">
         <span class="dot ${dotClass}"></span>
         <span>${EVENT_NAMES[evTypeOf(ev.buttonevent)] || evType}</span>
         <span class="muted mono" style="font-size:9px">${evCode}</span>
@@ -3135,7 +3259,7 @@ function renderRemote(id, s) {
     }).join('');
 
     const eventSummary = totalRules > 0
-      ? `<span class="event-toggle" onclick="this.classList.toggle('open'); this.nextElementSibling.classList.toggle('open')">Events (${events.length}, ${totalRules} rules)</span>`
+      ? `<span class="event-toggle" tabindex="0" data-kb role="button" onclick="this.classList.toggle('open'); this.nextElementSibling.classList.toggle('open')">Events (${events.length}, ${totalRules} rules)</span>`
       : `<span class="muted" style="font-size:10px">Events (${events.length}, no rules)</span>`;
 
     return `<div class="btn-cell">
@@ -3193,7 +3317,7 @@ function renderRemote(id, s) {
     </div>
     <div class="holon-body">
       <div class="remote-grid">${buttons}</div>
-      <div class="collapsible" onclick="this.classList.toggle('open')">Rules (${rules.length})</div>
+      <div class="collapsible" tabindex="0" data-kb role="button" onclick="this.classList.toggle('open')">Rules (${rules.length})</div>
       <div class="collapsible-content"><div class="rule-list">${rulesHtml || '<p class="muted">No rules</p>'}</div></div>
     </div>
   </div>`;
@@ -3297,9 +3421,11 @@ async function createButtonRule(sensorId, eventCode) {
     status: 'enabled',
     recycle: false,
   };
-  await v1Post('rules', rule);
+  const resp = await v1Post('rules', rule);
+  const newId = resp?.success?.id;
+  if (newId) state.rules[newId] = { ...rule, owner: '' };
   closeDialog();
-  loadState();
+  commitState();
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -3449,7 +3575,7 @@ function configureButton(sensorId, btnNum, eventCode) {
   const evPills = evTypes.map(code => {
     const c = getButtonConfig(sensorId, btnNum, code);
     const dot = c ? `<span class="ev-cfg-dot ${c.mode}"></span>` : '';
-    return `<span class="cfg-ev-pill${code === evCode ? ' active' : ''}" onclick="cfgDlgSetEvent('${sensorId}', ${btnNum}, ${code})">${EVENT_NAMES[evTypeOf(code)] || code}${dot}</span>`;
+    return `<span class="cfg-ev-pill${code === evCode ? ' active' : ''}" tabindex="0" data-kb role="button" onclick="cfgDlgSetEvent('${sensorId}', ${btnNum}, ${code})">${EVENT_NAMES[evTypeOf(code)] || code}${dot}</span>`;
   }).join('');
 
   const cycleListHtml = _draftCycleScenes.map((sid, i) => {
@@ -3457,9 +3583,9 @@ function configureButton(sensorId, btnNum, eventCode) {
     return `<div class="cycle-item" data-scene-id="${sid}">
       <span class="cycle-num">${i + 1}</span>
       <span class="cycle-name">${escapeHtml(sname)}</span>
-      <span class="cycle-up" onclick="cycleMoveScene('${sensorId}', ${btnNum}, ${i}, -1)">\u2191</span>
-      <span class="cycle-down" onclick="cycleMoveScene('${sensorId}', ${btnNum}, ${i}, 1)">\u2193</span>
-      <span class="cycle-remove" onclick="cycleRemoveScene('${sensorId}', ${btnNum}, ${i})">\u00d7</span>
+      <span class="cycle-up" tabindex="0" data-kb role="button" onclick="cycleMoveScene('${sensorId}', ${btnNum}, ${i}, -1)">\u2191</span>
+      <span class="cycle-down" tabindex="0" data-kb role="button" onclick="cycleMoveScene('${sensorId}', ${btnNum}, ${i}, 1)">\u2193</span>
+      <span class="cycle-remove" tabindex="0" data-kb role="button" onclick="cycleRemoveScene('${sensorId}', ${btnNum}, ${i})">\u00d7</span>
     </div>`;
   }).join('');
 
@@ -3539,7 +3665,7 @@ function cfgScenePickerHtml(mode) {
         const cls = mode === 'scene' && _cfgDlg?.sceneId === sid ? ' selected'
           : mode === 'cycle' && _draftCycleScenes.includes(sid) ? ' in-cycle' : '';
         const fn = mode === 'scene' ? `cfgDlgPickScene('${sid}')` : `cycleAddSceneById('${sid}')`;
-        return `<span class="picker-card${cls}" data-sid="${sid}" onclick="${fn}">${miniSceneCard(sid)}</span>`;
+        return `<span class="picker-card${cls}" tabindex="0" data-kb role="button" data-sid="${sid}" onclick="${fn}">${miniSceneCard(sid)}</span>`;
       }).join('');
       return `<div class="picker-group">${escapeHtml(gname)}</div>${cards}`;
     }).join('');
@@ -3594,9 +3720,9 @@ function refreshCycleList(sensorId, btnNum) {
     return `<div class="cycle-item" data-scene-id="${sid}">
       <span class="cycle-num">${i + 1}</span>
       <span class="cycle-name">${escapeHtml(sname)}</span>
-      <span class="cycle-up" onclick="cycleMoveScene('${sensorId}', ${btnNum}, ${i}, -1)">\u2191</span>
-      <span class="cycle-down" onclick="cycleMoveScene('${sensorId}', ${btnNum}, ${i}, 1)">\u2193</span>
-      <span class="cycle-remove" onclick="cycleRemoveScene('${sensorId}', ${btnNum}, ${i})">\u00d7</span>
+      <span class="cycle-up" tabindex="0" data-kb role="button" onclick="cycleMoveScene('${sensorId}', ${btnNum}, ${i}, -1)">\u2191</span>
+      <span class="cycle-down" tabindex="0" data-kb role="button" onclick="cycleMoveScene('${sensorId}', ${btnNum}, ${i}, 1)">\u2193</span>
+      <span class="cycle-remove" tabindex="0" data-kb role="button" onclick="cycleRemoveScene('${sensorId}', ${btnNum}, ${i})">\u00d7</span>
     </div>`;
   }).join('') : '<p class="muted">No scenes added yet.</p>';
   document.getElementById('cfg-cycle-list').innerHTML = html;
@@ -3778,7 +3904,7 @@ async function clearButtonConfig(sensorId, btnNum, eventCode) {
   const evLabel = eventCode != null ? ` ${EVENT_NAMES[evTypeOf(eventCode)] || ''}` : '';
   const cfg = getButtonConfig(sensorId, btnNum, eventCode);
   if (!cfg) return;
-  if (!confirm(`Clear configuration for ${s.name} ${btnName}${evLabel}? This deletes ${cfg.ruleIds?.length || 0} rule(s)${cfg.counterSensorId ? ' and 1 counter sensor' : ''}.`)) return;
+  if (!(await confirmDialog(`Clear configuration for ${s.name} ${btnName}${evLabel}? This deletes ${cfg.ruleIds?.length || 0} rule(s)${cfg.counterSensorId ? ' and 1 counter sensor' : ''}.`))) return;
   await cleanupButtonConfig(sensorId, btnNum, eventCode);
   loadState();
 }
@@ -3900,13 +4026,17 @@ async function toggleRule(id) {
   const r = state.rules[id];
   const newStatus = r.status === 'enabled' ? 'disabled' : 'enabled';
   await v1Put(`rules/${id}`, { status: newStatus });
-  loadState();
+  if (state.rules?.[id]) state.rules[id].status = newStatus;
+  commitState();
 }
 
 async function deleteRule(id) {
-  if (!confirm(`Delete rule ${id} (${state.rules[id]?.name})?`)) return;
+  const name = state.rules[id]?.name;
+  if (!(await confirmDialog(`Delete rule ${id} (${name})?`))) return;
   await v1Delete(`rules/${id}`);
-  loadState();
+  delete state.rules[id];
+  commitState();
+  showToast(`Deleted rule ${id}.`, 'done');
 }
 
 function addRule() {
@@ -3930,9 +4060,11 @@ async function createRule() {
   const name = document.getElementById('dlg-name').value;
   const conditions = JSON.parse(document.getElementById('dlg-conditions').value);
   const actions = JSON.parse(document.getElementById('dlg-actions').value);
-  await v1Post('rules', { name, conditions, actions, status: 'enabled' });
+  const resp = await v1Post('rules', { name, conditions, actions, status: 'enabled' });
+  const newId = resp?.success?.id;
+  if (newId) state.rules[newId] = { name, conditions, actions, status: 'enabled', owner: '' };
   closeDialog();
-  loadState();
+  commitState();
 }
 
 function editRule(id) {
@@ -3958,8 +4090,10 @@ async function updateRule(id) {
   const conditions = JSON.parse(document.getElementById('dlg-conditions').value);
   const actions = JSON.parse(document.getElementById('dlg-actions').value);
   await v1Put(`rules/${id}`, { name, conditions, actions });
+  const r = state.rules?.[id];
+  if (r) { r.name = name; r.conditions = conditions; r.actions = actions; }
   closeDialog();
-  loadState();
+  commitState();
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -4034,9 +4168,11 @@ function renderResourcelinks() {
 
 async function deleteResourcelink(id) {
   const rl = state.resourcelinks[id];
-  if (!confirm(`Delete resourcelink "${rl.name}" (id ${id})?\nThis may orphan linked scenes/rules/sensors.`)) return;
+  if (!(await confirmDialog(`Delete resourcelink "${rl.name}" (id ${id})?\nThis may orphan linked scenes/rules/sensors.`))) return;
   await v1Delete(`resourcelinks/${id}`);
-  loadState();
+  delete state.resourcelinks[id];
+  commitState();
+  showToast(`Deleted resourcelink "${rl.name}".`, 'done');
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -4071,13 +4207,17 @@ function renderWhitelist() {
 
 async function deleteWhitelist(token) {
   const info = state.whitelist[token];
-  if (!confirm(`Delete whitelist entry "${info.name}"?\nThis will revoke the app's access to the bridge.`)) return;
+  if (!(await confirmDialog(`Delete whitelist entry "${info.name}"?\nThis will revoke the app's access to the bridge.`))) return;
   try {
     await v1Delete(`config/whitelist/${token}`);
   } catch (e) {
-    alert(`Failed: ${e.message}\nThis token may require the bridge owner token to delete.`);
+    showError(new Error(`${e.message} — this token may require the bridge owner token to delete.`));
+    return;
   }
-  loadState();
+  delete state.whitelist[token];
+  if (state.config?.whitelist) delete state.config.whitelist[token];
+  commitState();
+  showToast(`Deleted whitelist entry "${info.name}".`, 'done');
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -4137,8 +4277,8 @@ async function createEntertainmentArea() {
   const name = document.getElementById('ent-name').value.trim();
   const selected = [...document.querySelectorAll('.dialog input[type=checkbox]:checked')]
     .map(input => _entertainmentLights[Number(input.value)]);
-  if (!name || !selected.length) { alert('Enter a name and select at least one light.'); return; }
-  if (!confirm(`Create Entertainment area "${name}" with ${selected.length} light(s)?`)) return;
+  if (!name || !selected.length) { showToast('Enter a name and select at least one light.', 'error'); return; }
+  if (!(await confirmDialog(`Create Entertainment area "${name}" with ${selected.length} light(s)?`, { danger: false, confirmLabel: 'Create' }))) return;
   const service_locations = selected.map((light, index) => ({
     service: { rid: light.serviceId, rtype: 'entertainment' },
     positions: [{ x: selected.length === 1 ? 0 : -1 + 2 * index / (selected.length - 1), y: 0, z: 0.5 }],
@@ -4288,52 +4428,176 @@ function renderCleanup() {
 }
 
 async function deleteOrphanScene(id) {
-  if (!confirm(`Delete orphan scene ${id}?`)) return;
+  if (!(await confirmDialog(`Delete orphan scene ${id}?`))) return;
   await v1Delete(`scenes/${id}`);
-  await loadState();
+  delete state.scenes[id];
+  commitState();
 }
 
 async function deleteOrphanRule(id) {
-  if (!confirm(`Delete orphan rule ${id}?`)) return;
+  if (!(await confirmDialog(`Delete orphan rule ${id}?`))) return;
   await v1Delete(`rules/${id}`);
-  await loadState();
+  delete state.rules[id];
+  commitState();
 }
 
 async function deleteOrphanSensor(id) {
-  if (!confirm(`Delete orphan sensor ${id}?`)) return;
+  if (!(await confirmDialog(`Delete orphan sensor ${id}?`))) return;
   await v1Delete(`sensors/${id}`);
-  await loadState();
+  delete state.sensors[id];
+  commitState();
 }
 
 async function deleteAllOrphans() {
   const { orphanScenes, orphanRules, orphanSensors } = detectOrphans();
   const total = orphanScenes.length + orphanRules.length + orphanSensors.length;
-  if (!total || !confirm(`Delete ${total} candidate orphan resources? Review the list before proceeding.`)) return;
+  if (!total || !(await confirmDialog(`Delete ${total} candidate orphan resources? Review the list before proceeding.`))) return;
   const failures = [];
+  showToast(`Deleting ${total} orphan resource(s)...`, 'saving');
+  const jobs = [['scenes', orphanScenes], ['rules', orphanRules], ['sensors', orphanSensors]]
+    .flatMap(([type, items]) => items.map(item => ({ type, item })));
   const results = await Promise.allSettled(
-    [['scenes', orphanScenes], ['rules', orphanRules], ['sensors', orphanSensors]]
-      .flatMap(([type, items]) => items.map(item => v1Delete(`${type}/${item.id}`).catch(e => { throw new Error(`${type}/${item.id}: ${e.message}`); })))
+    jobs.map(({ type, item }) => v1Delete(`${type}/${item.id}`).catch(e => { throw new Error(`${type}/${item.id}: ${e.message}`); }))
   );
-  for (const r of results) if (r.status === 'rejected') failures.push(r.reason.message);
-  await loadState();
+  results.forEach((r, i) => {
+    if (r.status === 'rejected') failures.push(r.reason.message);
+    else delete state[jobs[i].type][jobs[i].item.id];
+  });
+  commitState();
   if (failures.length) showError(new Error(`Failed to delete ${failures.length} resource(s): ${failures.join('; ')}`));
+  else showToast(`Deleted ${total} orphan resource(s).`, 'done');
 }
 
 // ─────────────────────────────────────────────────────────────
 // Dialog.
 // Simple modal overlay for edit/create forms (lights, groups, scenes, rules).
 // showDialog injects HTML into an overlay; closeDialog removes it.
+// Escape closes; Enter inside a field triggers the primary/danger action;
+// the first input is autofocused on open.
 // ─────────────────────────────────────────────────────────────
+let _dlgKeyHandler = null;
+
 function showDialog(html) {
+  closeDialog();
   const overlay = document.createElement('div');
   overlay.className = 'dialog-overlay';
   overlay.id = 'dialog-overlay';
   overlay.innerHTML = `<div class="dialog">${html}</div>`;
   overlay.onclick = (e) => { if (e.target === overlay) closeDialog(); };
   document.body.appendChild(overlay);
+  _dlgKeyHandler = e => {
+    if (e.key === 'Escape') { e.preventDefault(); closeDialog(); }
+    else if (e.key === 'Enter' && !e.target.closest('textarea') && !e.target.closest('button')) {
+      const btn = overlay.querySelector('.actions .btn.primary:not([disabled]), .actions .btn.danger:not([disabled])');
+      if (btn) { e.preventDefault(); btn.click(); }
+    }
+  };
+  document.addEventListener('keydown', _dlgKeyHandler);
+  const focusEl = overlay.querySelector('input:not([type=checkbox]), select, textarea')
+    || overlay.querySelector('.actions .btn.primary, .actions .btn.danger, .btn');
+  focusEl?.focus();
 }
+
 function closeDialog() {
   document.getElementById('dialog-overlay')?.remove();
+  if (_dlgKeyHandler) { document.removeEventListener('keydown', _dlgKeyHandler); _dlgKeyHandler = null; }
+  if (_evtDirty) { _evtDirty = false; saveCache(state); renderTab(); }
+}
+
+// confirmDialog: promise-based replacement for window.confirm, styled to
+// match the app. Stacks above any open dialog (so confirming from inside a
+// form doesn't destroy it) and resolves true/false on any close path.
+function confirmDialog(message, { danger = true, confirmLabel = 'Delete' } = {}) {
+  return new Promise(resolve => {
+    const overlay = document.createElement('div');
+    overlay.className = 'dialog-overlay';
+    overlay.style.zIndex = '200';
+    const body = String(message).split('\n')
+      .map(line => `<p style="margin:0 0 4px">${escapeHtml(line)}</p>`).join('');
+    overlay.innerHTML = `<div class="dialog">
+      <h2>Confirm</h2>
+      <div style="max-height:40vh;overflow:auto;font-size:12px;margin-bottom:6px">${body}</div>
+      <div class="actions">
+        <button class="btn" data-resolve="no">Cancel</button>
+        <button class="btn ${danger ? 'danger' : 'primary'}" data-resolve="yes">${escapeHtml(confirmLabel)}</button>
+      </div></div>`;
+    const done = val => { overlay.remove(); document.removeEventListener('keydown', onKey, true); resolve(val); };
+    const onKey = e => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); }
+      else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); done(true); }
+    };
+    overlay.addEventListener('click', e => {
+      if (e.target === overlay) return done(false);
+      const b = e.target.closest('[data-resolve]');
+      if (b) done(b.dataset.resolve === 'yes');
+    });
+    document.addEventListener('keydown', onKey, true);
+    document.body.appendChild(overlay);
+    overlay.querySelector('[data-resolve="yes"]').focus();
+  });
+}
+
+// ─────────────────────────────────────────────────────────────
+// Bridge v2 eventstream — server-sent events pushed by the bridge over the
+// /api/events proxy. Light on/bri/xy/ct changes and grouped_light toggles
+// merge into `state`; renders are debounced and skipped while a dialog is
+// open or a slider has focus so live updates don't fight interactions.
+// ─────────────────────────────────────────────────────────────
+let _evtSource = null;
+let _evtRenderTimer = null;
+let _evtDirty = false;
+let _evtResyncTimer = null;
+
+function startEventStream() {
+  if (_evtSource) return;
+  _evtSource = new EventSource('/api/events');
+  _evtSource.onmessage = e => {
+    try { applyBridgeEvents(JSON.parse(e.data)); } catch { /* malformed chunk */ }
+  };
+  _evtSource.onerror = () => {
+    // EventSource reconnects automatically; nothing to surface.
+  };
+}
+
+function applyBridgeEvents(events) {
+  let changed = false;
+  let resync = false;
+  for (const ev of (Array.isArray(events) ? events : [events])) {
+    if (ev.type === 'add' || ev.type === 'delete') { resync = true; continue; }
+    for (const d of (ev.data || [])) {
+      const v1 = d.id_v1;
+      if (!v1) continue;
+      const [rtype, id] = v1.replace(/^\//, '').split('/');
+      if (d.type === 'light' && rtype === 'lights' && state.lights?.[id]?.state) {
+        const st = state.lights[id].state;
+        if (d.on?.on != null) st.on = d.on.on;
+        if (d.dimming?.brightness != null) st.bri = Math.round(d.dimming.brightness / 100 * 254);
+        if (d.color?.xy) { st.xy = [d.color.xy.x, d.color.xy.y]; st.colormode = 'xy'; }
+        if (d.color_temperature?.mirek != null) { st.ct = d.color_temperature.mirek; st.colormode = 'ct'; }
+        changed = true;
+      } else if (d.type === 'grouped_light' && rtype === 'groups' && state.groups?.[id]?.state) {
+        if (d.on?.on != null) { state.groups[id].state.any_on = d.on.on; changed = true; }
+      }
+    }
+  }
+  if (resync) {
+    clearTimeout(_evtResyncTimer);
+    _evtResyncTimer = setTimeout(loadState, 2000);
+  }
+  if (changed) scheduleEventRender();
+}
+
+function scheduleEventRender() {
+  clearTimeout(_evtRenderTimer);
+  _evtRenderTimer = setTimeout(() => {
+    if (document.getElementById('dialog-overlay') || document.activeElement?.matches('input[type=range]')) {
+      _evtDirty = true;
+      return;
+    }
+    _evtDirty = false;
+    saveCache(state);
+    renderTab();
+  }, 400);
 }
 
 // ─────────────────────────────────────────────────────────────
