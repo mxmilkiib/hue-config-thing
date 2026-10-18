@@ -1,5 +1,5 @@
 bridge_token*.json
-hue_state_*.json
+hue_state*.json
 dumps/
 audit_report.md
 .env

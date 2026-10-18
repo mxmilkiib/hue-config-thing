@@ -539,6 +539,50 @@ function saveCache(s) {
 }
 
 // ─────────────────────────────────────────────────────────────
+// Server-persisted UI state.
+// Durable localStorage keys (orderings, sequences, button configs — not
+// the bridge-state cache) are mirrored to hue_state.json via
+// /api/localstate: writes are intercepted and synced with a short
+// debounce; at boot the server copy hydrates localStorage before first
+// render. localStorage remains the synchronous read path and the
+// offline fallback if the server is unreachable.
+// ─────────────────────────────────────────────────────────────
+const PERSISTED_KEY = k =>
+  k === 'hue_order_v1' || k === 'hue_expanded_remotes' || k === 'hue_sequences' ||
+  k === 'hue_selected_remote' || k.startsWith('btn_cfg_');
+const _lsSet = localStorage.setItem.bind(localStorage);
+const _lsDel = localStorage.removeItem.bind(localStorage);
+let _lsSyncTimer = null;
+localStorage.setItem = (k, v) => { _lsSet(k, v); if (PERSISTED_KEY(k)) scheduleStateSync(); };
+localStorage.removeItem = (k) => { _lsDel(k); if (PERSISTED_KEY(k)) scheduleStateSync(); };
+
+function scheduleStateSync() {
+  clearTimeout(_lsSyncTimer);
+  _lsSyncTimer = setTimeout(syncStateToServer, 600);
+}
+
+async function syncStateToServer() {
+  const payload = {};
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (k && PERSISTED_KEY(k)) payload[k] = localStorage.getItem(k);
+  }
+  try {
+    await api('/api/localstate', { method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) });
+  } catch { /* unreachable — local copy stays authoritative this session */ }
+}
+
+async function hydrateFromServer() {
+  try {
+    const remote = await api('/api/localstate');
+    if (!remote || typeof remote !== 'object') return;
+    for (const [k, v] of Object.entries(remote)) {
+      if (PERSISTED_KEY(k) && typeof v === 'string') _lsSet(k, v); // bypass sync to avoid PUT echo
+    }
+  } catch { /* offline — localStorage as-is */ }
+}
+
+// ─────────────────────────────────────────────────────────────
 // Custom ordering (persisted in localStorage).
 // Users can drag-and-drop lights and scenes within each room.
 // Order is stored per-group under ORDER_KEY as { lights: {gid: [...]}, scenes: {gid: [...]} }.
@@ -4473,6 +4517,29 @@ function renderCleanup() {
   const { orphanScenes, orphanRules, orphanSensors } = detectOrphans();
   const total = orphanScenes.length + orphanRules.length + orphanSensors.length;
 
+  // Rule budget: rules grouped by owning app token. Lets one retire an
+  // entire app's automation footprint at once (the table tops out at 200).
+  const RULE_LIMIT = 200;
+  const ruleOwners = {};
+  for (const [id, r] of Object.entries(state.rules || {})) {
+    const key = r.owner || '';
+    const o = ruleOwners[key] = ruleOwners[key] || { ids: [], enabled: 0 };
+    o.ids.push(id);
+    if (r.status === 'enabled') o.enabled++;
+  }
+  const ruleCount = Object.keys(state.rules || {}).length;
+  const ownerRows = Object.entries(ruleOwners)
+    .sort((a, b) => b[1].ids.length - a[1].ids.length)
+    .map(([owner, o]) => {
+      const name = state.whitelist?.[owner]?.name || (owner ? owner.slice(0, 12) + '...' : '(unknown / this UI)');
+      return `<tr>
+        <td>${escapeHtml(name)}</td>
+        <td>${o.ids.length}</td>
+        <td class="muted">${o.enabled} enabled</td>
+        <td><button class="btn sm danger" onclick="deleteOwnerRules('${encodeURIComponent(owner)}')">Delete all</button></td>
+      </tr>`;
+    }).join('');
+
   const sceneRows = orphanScenes.map(o => `<tr>
     <td>${o.id}</td><td>${escapeHtml(o.name)}</td><td>${o.group}</td><td>${o.lights}</td><td>${o.appdata}</td>
     <td><button class="btn sm danger" onclick="deleteOrphanScene('${o.id}')">Delete</button></td>
@@ -4496,6 +4563,19 @@ function renderCleanup() {
         still used by bridge rules are excluded. Review each candidate before deleting.
         ${total === 0 ? '<span style="color:var(--success);margin-left:8px">No orphans found.</span>' : `<span style="color:var(--warning);margin-left:8px">${total} orphan${total>1?'s':''} found.</span>`}
       </p>
+      <div class="section" style="margin-bottom:10px">
+        <div class="section-header"><span class="title">Rule Budget — ${ruleCount}/${RULE_LIMIT}</span></div>
+        <div class="section-body" style="padding:0">
+          <table style="width:100%;font-size:11px;border-collapse:collapse">
+            <thead><tr style="text-align:left;color:var(--text-dim);border-bottom:1px solid var(--border)">
+              <th style="padding:6px 8px">Owner</th><th style="padding:6px 8px">Rules</th>
+              <th style="padding:6px 8px"></th><th></th>
+            </tr></thead>
+            <tbody>${ownerRows || '<tr><td colspan="4" style="padding:6px 8px" class="muted">No rules.</td></tr>'}</tbody>
+          </table>
+        </div>
+      </div>
+
       <div style="margin-bottom:12px"><button class="btn sm danger" onclick="deleteHeEffectScenes()">Delete All HE Effect Scenes</button>
         <span class="muted">Separate from orphan detection: deletes every scene classified as an HE Effect.</span></div>
 
@@ -4554,6 +4634,25 @@ function deleteOrphanRule(id) {
 
 function deleteOrphanSensor(id) {
   deleteWithUndo('sensors', id, `Orphan sensor ${id}`);
+}
+
+async function deleteOwnerRules(encOwner) {
+  const owner = decodeURIComponent(encOwner);
+  const ids = Object.entries(state.rules || {})
+    .filter(([, r]) => (r.owner || '') === owner)
+    .map(([id]) => id);
+  const name = state.whitelist?.[owner]?.name || (owner ? owner.slice(0, 12) + '...' : '(unknown / this UI)');
+  if (!ids.length || !(await confirmDialog(`Delete all ${ids.length} rules owned by "${name}"?\nTheir automations will stop working.`))) return;
+  showToast(`Deleting ${ids.length} rules...`, 'saving');
+  const results = await Promise.allSettled(ids.map(id => v1Delete(`rules/${id}`)));
+  const failures = [];
+  results.forEach((r, i) => {
+    if (r.status === 'rejected') failures.push(ids[i]);
+    else delete state.rules[ids[i]];
+  });
+  commitState();
+  if (failures.length) showError(new Error(`Failed to delete ${failures.length} rule(s): ${failures.join(', ')}`));
+  else showToast(`Deleted ${ids.length} rules owned by ${name}.`, 'done');
 }
 
 async function deleteAllOrphans() {
@@ -4709,9 +4808,10 @@ function scheduleEventRender() {
 }
 
 // ─────────────────────────────────────────────────────────────
-// Init — load bridge state and render the overview on page load.
+// Init — hydrate persisted UI state from the server, then load bridge
+// state and render the overview.
 // ─────────────────────────────────────────────────────────────
-loadState();
+(async () => { await hydrateFromServer(); loadState(); })();
 </script>
 </body>
 </html>

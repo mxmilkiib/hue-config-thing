@@ -16,6 +16,7 @@ Endpoints:
   ANY  /api/v1/{path}        — proxies to bridge CLIP v1 API (HTTP, token in URL)
   ANY  /api/v2/{path}        — proxies to bridge CLIP v2 API (HTTPS, hue-application-key)
   POST /api/ha/service/{d}/{s} — calls a Home Assistant service (for entertainment control)
+  GET,PUT /api/localstate    — persists UI state (orderings, sequences, button configs)
 
 Config: bridge_token.json in the repo root contains:
   ip, token (v1 API key), entertainment_token (v2 hue-application-key),
@@ -36,6 +37,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 CONFIG_FILE = Path(__file__).parent.parent / "bridge_token.json"
+LOCALSTATE_FILE = Path(__file__).parent.parent / "hue_state.json"
 STATIC_DIR = Path(__file__).parent / "static"
 
 # Shared async client; verify=False because the bridge uses a self-signed cert.
@@ -254,6 +256,31 @@ async def event_stream(request: Request):
 
     return StreamingResponse(gen(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+# ─────────────────────────────────────────────────────────────
+# Local UI state (ordering, sequences, button configs)
+# ─────────────────────────────────────────────────────────────
+@app.get("/api/localstate")
+async def get_localstate() -> Any:
+    """Return the persisted UI state dict ({localStorage key: raw string})."""
+    try:
+        return json.loads(LOCALSTATE_FILE.read_text())
+    except (ValueError, OSError):
+        return {}
+
+
+@app.put("/api/localstate")
+async def put_localstate(request: Request) -> Any:
+    """Persist the UI state dict. Written atomically via tmp+rename so a
+    crash mid-write can't truncate the file."""
+    data = await request.json()
+    if not isinstance(data, dict):
+        raise HTTPException(400, "Expected a JSON object")
+    tmp = LOCALSTATE_FILE.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(data))
+    tmp.replace(LOCALSTATE_FILE)
+    return {"ok": True}
 
 
 # ─────────────────────────────────────────────────────────────
