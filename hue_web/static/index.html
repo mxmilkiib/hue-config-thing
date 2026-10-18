@@ -265,10 +265,8 @@ input[type=range] { padding: 0; border: none; background: none; }
 .cfg-ev-pill { font-size: 10px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; color: var(--text-dim); }
 .cfg-ev-pill:hover { color: var(--text); }
 .cfg-ev-pill.active { border-color: var(--accent); color: var(--text); }
-.ev-cfg-dot { display: inline-block; width: 5px; height: 5px; border-radius: 50%; margin-left: 4px; vertical-align: middle; }
-.ev-cfg-dot.scene { background: var(--accent); }
-.ev-cfg-dot.cycle { background: var(--success); }
-.ev-cfg-dot.toggle { background: var(--warn); }
+.ev-mode-tag { margin-left: 4px; font-size: 9px; color: var(--accent); }
+.cfg-ev-pill.active .ev-mode-tag { color: var(--accent); }
 .scene-picker { display: flex; flex-wrap: wrap; gap: 3px; max-height: 160px; overflow: auto; border: 1px solid var(--border); border-radius: 4px; padding: 4px; background: var(--bg); }
 .scene-picker .picker-group { width: 100%; font-size: 9px; color: var(--text-dimmer); text-transform: uppercase; margin: 4px 0 1px; }
 .scene-picker .picker-card { cursor: pointer; border: 1px solid transparent; border-radius: var(--radius); }
@@ -356,6 +354,10 @@ input[type=range] { padding: 0; border: none; background: none; }
 }
 
 /* Remote accordion (right panel) */
+.remote-toolbar { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.remote-toolbar strong { font-size: 12px; }
+.remote-toolbar .btn { margin-left: auto; }
+.remote-toolbar .btn + .btn { margin-left: 0; }
 .remote-accordion { display: flex; flex-direction: column; gap: 4px; }
 .remote-accordion-item { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
 .remote-accordion-item.expanded { border-color: var(--accent); }
@@ -2847,7 +2849,13 @@ function renderRemoteAccordion() {
   if (!remotes.length) return '<p class="muted">No remotes found.</p>';
   if (_expandedRemotes === null) _expandedRemotes = new Set([remotes[0][0]]);
 
-  return `<div class="remote-accordion">${remotes.map(([id, s]) => {
+  const toolbar = `<div class="remote-toolbar">
+    <strong>Switches</strong>
+    <button class="btn sm" onclick="expandAllRemotes(true)">Expand all</button>
+    <button class="btn sm" onclick="expandAllRemotes(false)">Collapse all</button>
+  </div>`;
+
+  return toolbar + `<div class="remote-accordion">${remotes.map(([id, s]) => {
     const selected = _expandedRemotes.has(String(id));
     const battery = s.config?.battery;
     const batteryStr = battery != null ? `${battery}%` : '';
@@ -2876,6 +2884,10 @@ function renderRemoteAccordion() {
         const eventRows = [];
         const ALL_EVENT_TYPES = [0, 1, 2, 3, 4]; // initial_press, repeat, short_release, long_release, long_press
         const evCfgMap = {}; // per-event-type local configs, collected in the else branch below
+        // Per-press-type Set button: opens the config dialog on that event,
+        // so mode/repeat editing doesn't depend on discovering drag-and-drop.
+        const setBtn = (evCode, label = 'Set') =>
+          `<button class="btn sm" style="margin-left:auto" onclick="event.stopPropagation();configureButton('${id}', ${btnNum}, ${evCode})">${label}</button>`;
 
         if (cfg?.mode === 'cycle' && cfg.sceneIds?.length) {
           // Local cycle config: show each press count with its scene inline
@@ -2891,6 +2903,7 @@ function renderRemoteAccordion() {
             <span class="dot off"></span>
             <span class="ev-label muted">${cfg.sceneIds.length + 1}x press</span>
             <span class="drop-hint" style="padding:0">Drag scene here</span>
+            ${setBtn(cfg.eventCode || evCodeFor(btnNum, SHORT_RELEASE), '+ Repeat')}
           </div>`);
         } else {
           // Show each native event with its detected behavior
@@ -2956,6 +2969,7 @@ function renderRemoteAccordion() {
                 <span class="dot off"></span>
                 <span class="ev-label muted">${evLabel} &middot; ${behavior.sceneIds.length + 1}x</span>
                 <span class="drop-hint" style="padding:0">Drag scene here</span>
+                ${setBtn(evCode, '+ Repeat')}
               </div>`);
             } else if (behavior?.type === 'scene') {
               const mc = miniSceneCard(behavior.sceneId);
@@ -2963,7 +2977,8 @@ function renderRemoteAccordion() {
                 <span class="dot on"></span>
                 <span class="ev-label">${evLabel}</span>
                 ${mc || `<span class="pill">${scenes[behavior.sceneId]?.name || behavior.sceneId}</span>`}
-                <span class="drop-hint" style="padding:0;margin-left:auto">Drag to cycle</span>
+                <span class="drop-hint" style="padding:0">Drag to cycle</span>
+                ${setBtn(evCode)}
               </div>`);
             } else if (behavior?.type === 'toggle') {
               const gnames = behavior.groupIds.map(gid => state.groups?.[gid]?.name || gid);
@@ -2972,6 +2987,7 @@ function renderRemoteAccordion() {
                 <span class="ev-label">${evLabel}</span>
                 <span class="ev-swatch empty"></span>
                 <span class="pill">toggle ${gnames.join(', ')}</span>
+                ${setBtn(evCode)}
               </div>`);
             } else if (cfg?.mode === 'scene' && evType === SHORT_RELEASE) {
               const mc = miniSceneCard(cfg.sceneId);
@@ -2979,7 +2995,8 @@ function renderRemoteAccordion() {
                 <span class="dot on"></span>
                 <span class="ev-label">${evLabel}</span>
                 ${mc || `<span class="pill">${state.scenes?.[cfg.sceneId]?.name || cfg.sceneId}</span>`}
-                <span class="drop-hint" style="padding:0;margin-left:auto">Drag to cycle</span>
+                <span class="drop-hint" style="padding:0">Drag to cycle</span>
+                ${setBtn(evCode)}
               </div>`);
             } else if (cfg?.mode === 'toggle' && evType === SHORT_RELEASE) {
               const gname = state.groups?.[cfg.groupId]?.name || cfg.groupId;
@@ -2988,6 +3005,7 @@ function renderRemoteAccordion() {
                 <span class="ev-label">${evLabel}</span>
                 <span class="ev-swatch empty"></span>
                 <span class="pill">toggle ${gname}</span>
+                ${setBtn(evCode)}
               </div>`);
             } else if (hasRules) {
               const ruleSceneIds = evRules.map(r => r.actions?.find(a => a.body?.scene)?.body?.scene).filter(Boolean);
@@ -2999,7 +3017,8 @@ function renderRemoteAccordion() {
                   <span class="dot on"></span>
                   <span class="ev-label">${evLabel}</span>
                   ${mc || `<span class="pill">${scenes[uniqueSceneIds[0]]?.name || uniqueSceneIds[0]}</span>`}
-                  <span class="drop-hint" style="padding:0;margin-left:auto">Drag to cycle</span>
+                  <span class="drop-hint" style="padding:0">Drag to cycle</span>
+                  ${setBtn(evCode)}
                 </div>`);
               } else if (uniqueSceneIds.length > 1) {
                 const swatches = uniqueSceneIds.map(sid => miniSceneCard(sid)).join('');
@@ -3007,7 +3026,8 @@ function renderRemoteAccordion() {
                   <span class="dot on"></span>
                   <span class="ev-label">${evLabel}</span>
                   <span class="ev-swatch-row">${swatches}</span>
-                  <span class="drop-hint" style="padding:0;margin-left:auto">Drag to cycle</span>
+                  <span class="drop-hint" style="padding:0">Drag to cycle</span>
+                  ${setBtn(evCode)}
                 </div>`);
               } else {
                 eventRows.push(`<div class="event-row btn-drop-zone" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}">
@@ -3015,6 +3035,7 @@ function renderRemoteAccordion() {
                   <span class="ev-label">${evLabel}</span>
                   <span class="ev-swatch empty"></span>
                   <span class="pill" title="${escapeHtml(acts)}">${evRules.length} rules</span>
+                  ${setBtn(evCode)}
                 </div>`);
               }
             } else {
@@ -3023,6 +3044,7 @@ function renderRemoteAccordion() {
                 <span class="ev-label muted">${evLabel}</span>
                 <span class="ev-swatch empty"></span>
                 <span class="drop-hint" style="padding:0">Drag scene here</span>
+                ${setBtn(evCode)}
               </div>`);
             }
           });
@@ -3070,6 +3092,16 @@ function selectRemote(id) {
   if (_expandedRemotes === null) _expandedRemotes = new Set();
   if (_expandedRemotes.has(id)) _expandedRemotes.delete(id);
   else _expandedRemotes.add(id);
+  saveExpandedRemotes();
+  renderTab();
+}
+
+function expandAllRemotes(expand) {
+  _expandedRemotes = expand
+    ? new Set(Object.entries(state.sensors || {})
+        .filter(([_, s]) => ['ZLLSwitch', 'ZGPSwitch', 'CLIPSwitch'].includes(s.type))
+        .map(([id]) => String(id)))
+    : new Set();
   saveExpandedRemotes();
   renderTab();
 }
@@ -3665,8 +3697,8 @@ function configureButton(sensorId, btnNum, eventCode) {
 
   const evPills = evTypes.map(code => {
     const c = getButtonConfig(sensorId, btnNum, code);
-    const dot = c ? `<span class="ev-cfg-dot ${c.mode}"></span>` : '';
-    return `<span class="cfg-ev-pill${code === evCode ? ' active' : ''}" tabindex="0" data-kb role="button" onclick="cfgDlgSetEvent('${sensorId}', ${btnNum}, ${code})">${EVENT_NAMES[evTypeOf(code)] || code}${dot}</span>`;
+    const tag = c ? ` <span class="ev-mode-tag">${c.mode}${c.mode === 'cycle' && c.sceneIds?.length ? ' ' + c.sceneIds.length + 'x' : ''}</span>` : '';
+    return `<span class="cfg-ev-pill${code === evCode ? ' active' : ''}" tabindex="0" data-kb role="button" onclick="cfgDlgSetEvent('${sensorId}', ${btnNum}, ${code})">${EVENT_NAMES[evTypeOf(code)] || code}${tag}</span>`;
   }).join('');
 
   const cycleListHtml = _draftCycleScenes.map((sid, i) => {
