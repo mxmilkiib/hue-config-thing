@@ -2168,9 +2168,9 @@ function renderLeftPanel() {
   const orderedLights = getOrderedLights(gid, g);
   const cards = orderedLights.map(lid => lights[lid] ? renderLightCard(lid, lights[lid]) : '').join('');
 
-  return `${renderRoomSelector()}
+  return `${renderRoomControls(gid, g, orderedLights)}
+    ${renderRoomSelector()}
     <div class="holon" style="margin-top:8px">
-      ${renderRoomControls(gid, g, orderedLights)}
       <div class="holon-body">
         <div class="light-grid" data-light-grid="${gid}">${cards}</div>
       </div>
@@ -2188,7 +2188,7 @@ function renderRoomControls(gid, g, orderedLights) {
     ? Math.round(onLights.reduce((sum, lid) => sum + (lights[lid].state.bri || 0), 0) / onLights.length)
     : (g.action?.bri || 128);
   const pct = Math.round(avgBri / 254 * 100);
-  return `<div class="holon-header">
+  return `<div class="holon-header room-controls-bar">
     <span class="muted" style="font-size:10px;white-space:nowrap">${onLights.length}/${orderedLights.length} on</span>
     <label>Brightness</label>
     <input type="range" min="1" max="254" value="${avgBri}" oninput="document.getElementById('room-bri-val').textContent=Math.round(this.value/254*100)+'%'" onchange="setGroupBri('${gid}', this.value)">

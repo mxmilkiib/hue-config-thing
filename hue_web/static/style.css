@@ -162,6 +162,7 @@ input[type=range] { padding: 0; border: none; background: none; }
 .room-pick-add:hover { color: var(--accent); }
 .room-light-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-dimmer); }
 .room-light-dot.on { background: var(--success); }
+.holon-header.room-controls-bar { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface2); margin-bottom: 8px; }
 .holon-header label { font-size: 10px; color: var(--text-dim); white-space: nowrap; }
 .holon-header input[type=range] { flex: 1; min-width: 60px; }
 .holon-header .bri-val { font-size: 11px; font-weight: 600; min-width: 36px; text-align: right; }
