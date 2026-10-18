@@ -669,15 +669,9 @@ function initDragDrop() {
 function renderOverview() {
   return `
     ${renderSequenceShelf()}
-    <div class="split-layout overview-layout">
-      <div class="split-left">
-        <div style="margin-bottom:8px"><button class="btn sm" onclick="createGroup()">+ Create Group</button></div>
-        ${renderLeftPanel()}
-      </div>
-      <div class="split-right">
-        ${renderRemoteAccordion()}
-      </div>
-    </div>
+    ${renderRemoteAccordion()}
+    <div style="margin:10px 0 8px"><button class="btn sm" onclick="createGroup()">+ Create Group</button></div>
+    ${renderLeftPanel()}
   `;
 }
 
@@ -2292,6 +2286,7 @@ function deleteScene(id) {
 // ─────────────────────────────────────────────────────────────
 const BUTTON_NAMES = { 1: 'On/Off', 2: 'Dim Up', 3: 'Dim Down', 4: 'Hue/Color' };
 const EVENT_NAMES = { 0: 'initial_press', 1: 'repeat', 2: 'short_release', 3: 'long_release', 4: 'long_press' };
+const EVENT_SHORT = { 0: 'press', 1: 'rep', 2: 'rel', 3: 'long-rel', 4: 'hold' };
 const evCodeFor = (btn, type) => btn * 1000 + type;
 const btnOfEvCode = code => Math.floor(code / 1000);
 const evTypeOf = code => code % 10;
@@ -2431,6 +2426,19 @@ function renderRemoteAccordion() {
     const batteryBadge = battery != null ?
       (battery > 50 ? '<span class="badge green">' : battery > 15 ? '<span class="badge amber">' : '<span class="badge red">') + `${battery}%</span>` : '';
 
+    // Compact per-button mode summary visible on the collapsed card so
+    // configured actions are recognisable without expanding the remote.
+    const btnSumChips = inputs.map((input, i) => {
+      const btnNum = i + 1;
+      const codes = (input.events || []).map(e => e.buttonevent);
+      if (!codes.length) codes.push(evCodeFor(btnNum, SHORT_RELEASE));
+      const modes = [...new Set(codes
+        .map(code => getButtonConfig(id, btnNum, code))
+        .filter(Boolean)
+        .map(c => c.mode === 'cycle' && c.sceneIds?.length ? `cycle×${c.sceneIds.length}` : c.mode))];
+      return modes.length ? `<span class="btn-sum-chip" title="Button ${btnNum}">${btnNum}:${modes.join('+')}</span>` : '';
+    }).join('');
+
     let bodyHtml = '';
     if (selected) {
       const rules = getRemoteRules(id);
@@ -2439,8 +2447,14 @@ function renderRemoteAccordion() {
         const btnNum = i + 1;
         const btnName = BUTTON_NAMES[btnNum] || `Button ${btnNum}`;
         const cfg = getButtonConfig(id, btnNum);
-        const cfgBadge = cfg ? `<span class="btn-cfg-badge">${cfg.mode}</span>` : '';
         const events = input.events || [];
+        // One chip per press type that has an action, from stored configs
+        // or derived from bridge rules — shown in the button header.
+        const evChips = [0, 1, 2, 3, 4].map(et => {
+          const code = evCodeFor(btnNum, et);
+          const c = getButtonConfig(id, btnNum, code);
+          return c ? { et, code, cfg: c } : null;
+        }).filter(Boolean);
 
         // Build a clean event → scene association table
         // Always show all event types with a swatch slot next to each
@@ -2456,7 +2470,7 @@ function renderRemoteAccordion() {
           // Local cycle config: show each press count with its scene inline
           cfg.sceneIds.forEach((sid, idx) => {
             const mc = miniSceneCard(sid);
-            eventRows.push(`<div class="event-row btn-drop-zone" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${cfg.eventCode || (evCodeFor(btnNum, SHORT_RELEASE))}" data-cycle-idx="${idx}">
+            eventRows.push(`<div class="event-row btn-drop-zone has-action" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${cfg.eventCode || (evCodeFor(btnNum, SHORT_RELEASE))}" data-cycle-idx="${idx}">
               <span class="dot on"></span>
               <span class="ev-label">${idx + 1}x</span>
               ${mc || `<span class="pill">${scenes[sid]?.name || sid}</span>`}
@@ -2522,7 +2536,7 @@ function renderRemoteAccordion() {
             if (behavior?.type === 'cycle') {
               behavior.sceneIds.forEach((sid, idx) => {
                 const mc = miniSceneCard(sid);
-                eventRows.push(`<div class="event-row btn-drop-zone" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}" data-cycle-idx="${idx}">
+                eventRows.push(`<div class="event-row btn-drop-zone has-action" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}" data-cycle-idx="${idx}">
                   <span class="dot on"></span>
                   <span class="ev-label">${evLabel} &middot; ${idx + 1}x</span>
                   ${mc || `<span class="pill">${scenes[sid]?.name || sid}</span>`}
@@ -2536,7 +2550,7 @@ function renderRemoteAccordion() {
               </div>`);
             } else if (behavior?.type === 'scene') {
               const mc = miniSceneCard(behavior.sceneId);
-              eventRows.push(`<div class="event-row btn-drop-zone" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}" data-cycle-idx="1">
+              eventRows.push(`<div class="event-row btn-drop-zone has-action" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}" data-cycle-idx="1">
                 <span class="dot on"></span>
                 <span class="ev-label">${evLabel}</span>
                 ${mc || `<span class="pill">${scenes[behavior.sceneId]?.name || behavior.sceneId}</span>`}
@@ -2545,7 +2559,7 @@ function renderRemoteAccordion() {
               </div>`);
             } else if (behavior?.type === 'toggle') {
               const gnames = behavior.groupIds.map(gid => state.groups?.[gid]?.name || gid);
-              eventRows.push(`<div class="event-row btn-drop-zone" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}">
+              eventRows.push(`<div class="event-row btn-drop-zone has-action" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}">
                 <span class="dot on"></span>
                 <span class="ev-label">${evLabel}</span>
                 <span class="ev-swatch empty"></span>
@@ -2554,7 +2568,7 @@ function renderRemoteAccordion() {
               </div>`);
             } else if (cfg?.mode === 'scene' && evType === SHORT_RELEASE) {
               const mc = miniSceneCard(cfg.sceneId);
-              eventRows.push(`<div class="event-row btn-drop-zone" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}" data-cycle-idx="1">
+              eventRows.push(`<div class="event-row btn-drop-zone has-action" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}" data-cycle-idx="1">
                 <span class="dot on"></span>
                 <span class="ev-label">${evLabel}</span>
                 ${mc || `<span class="pill">${state.scenes?.[cfg.sceneId]?.name || cfg.sceneId}</span>`}
@@ -2563,7 +2577,7 @@ function renderRemoteAccordion() {
               </div>`);
             } else if (cfg?.mode === 'toggle' && evType === SHORT_RELEASE) {
               const gname = state.groups?.[cfg.groupId]?.name || cfg.groupId;
-              eventRows.push(`<div class="event-row btn-drop-zone" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}">
+              eventRows.push(`<div class="event-row btn-drop-zone has-action" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}">
                 <span class="dot on"></span>
                 <span class="ev-label">${evLabel}</span>
                 <span class="ev-swatch empty"></span>
@@ -2576,7 +2590,7 @@ function renderRemoteAccordion() {
               const acts = evRules.map(r => describeAction(r.actions?.[0] || {}, state.groups||{}, state.lights||{}, state.sensors||{}, state.scenes||{})).join('; ');
               if (uniqueSceneIds.length === 1) {
                 const mc = miniSceneCard(uniqueSceneIds[0]);
-                eventRows.push(`<div class="event-row btn-drop-zone" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}" data-cycle-idx="1">
+                eventRows.push(`<div class="event-row btn-drop-zone has-action" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}" data-cycle-idx="1">
                   <span class="dot on"></span>
                   <span class="ev-label">${evLabel}</span>
                   ${mc || `<span class="pill">${scenes[uniqueSceneIds[0]]?.name || uniqueSceneIds[0]}</span>`}
@@ -2585,7 +2599,7 @@ function renderRemoteAccordion() {
                 </div>`);
               } else if (uniqueSceneIds.length > 1) {
                 const swatches = uniqueSceneIds.map(sid => miniSceneCard(sid)).join('');
-                eventRows.push(`<div class="event-row btn-drop-zone" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}">
+                eventRows.push(`<div class="event-row btn-drop-zone has-action" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}">
                   <span class="dot on"></span>
                   <span class="ev-label">${evLabel}</span>
                   <span class="ev-swatch-row">${swatches}</span>
@@ -2593,7 +2607,7 @@ function renderRemoteAccordion() {
                   ${setBtn(evCode)}
                 </div>`);
               } else {
-                eventRows.push(`<div class="event-row btn-drop-zone" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}">
+                eventRows.push(`<div class="event-row btn-drop-zone has-action" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}">
                   <span class="dot on"></span>
                   <span class="ev-label">${evLabel}</span>
                   <span class="ev-swatch empty"></span>
@@ -2613,19 +2627,15 @@ function renderRemoteAccordion() {
           });
         }
 
-        // Collect all per-event-type local configs for this button
-        const allEvCfgs = ALL_EVENT_TYPES.map(et => {
-          const evCode = evCodeFor(btnNum, et);
-          const c = evCfgMap[evCode];
-          return c ? { evCode, cfg: c } : null;
-        }).filter(Boolean);
-        const hasAnyCfg = cfg || allEvCfgs.length > 0;
+        const hasAnyCfg = evChips.length > 0;
 
         return `<div class="btn-cell btn-drop-zone" data-remote-id="${id}" data-btn-num="${btnNum}">
           <div class="btn-header">
             <span class="btn-name">${btnName}</span>
-            ${cfgBadge}
-            ${allEvCfgs.map(c => `<span class="btn-cfg-badge" title="${EVENT_NAMES[evTypeOf(c.evCode)] || c.evCode}">${c.cfg.mode}:${EVENT_NAMES[evTypeOf(c.evCode)] || c.evCode}<span class="cfg-clear" tabindex="0" data-kb role="button" onclick="event.stopPropagation();clearButtonConfig('${id}', ${btnNum}, ${c.evCode})" title="Clear">&times;</span></span>`).join('')}
+            ${evChips.map(c => {
+              const lbl = c.cfg.mode === 'cycle' && c.cfg.sceneIds?.length ? `cycle×${c.cfg.sceneIds.length}` : c.cfg.mode;
+              return `<span class="btn-cfg-badge" title="${EVENT_NAMES[c.et]}">${EVENT_SHORT[c.et]}·${lbl}<span class="cfg-clear" tabindex="0" data-kb role="button" onclick="event.stopPropagation();clearButtonConfig('${id}', ${btnNum}, ${c.code})" title="Clear">&times;</span></span>`;
+            }).join('')}
             ${!hasAnyCfg && eventRows.length === 0 ? '<span class="btn-drop-hint">drag scene here</span>' : ''}
             <span class="btn-actions"><button class="btn sm" onclick="configureButton('${id}', ${btnNum})">Config</button>${cfg ? `<button class="btn sm danger" onclick="clearButtonConfig('${id}', ${btnNum})">Clear</button>` : ''}</span>
           </div>
@@ -2642,7 +2652,8 @@ function renderRemoteAccordion() {
       <div class="holon-header" tabindex="0" data-kb role="button" onclick="selectRemote('${id}')" style="cursor:pointer">
         <svg class="chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" style="transition:transform 0.15s;${selected ? 'transform:rotate(90deg);' : ''}"><path d="M4 2 L8 6 L4 10"/></svg>
         <span class="name">${escapeHtml(s.name)}</span>
-        <span class="muted" style="font-size:10px">${inputs.length} btns${configured ? `, ${configured} cfg` : ''}</span>
+        <span class="muted" style="font-size:10px">${inputs.length} btns</span>
+        ${btnSumChips}
         ${batteryBadge}
         ${!s.config?.reachable ? '<span class="badge red">unreachable</span>' : ''}
       </div>
