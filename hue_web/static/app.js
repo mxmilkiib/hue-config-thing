@@ -781,7 +781,7 @@ function classifyScene(id, s) {
 // KIND_LABELS: display text shown in each scene card's meta row.
 const KIND_LABELS = {
   'palette': 'Local Scene',
-  'builtin': 'Hue',
+  'builtin': 'Hue Scene',
   'he-effect': 'HE Effect',
   'he-anim': 'Animation',
   'custom': 'Bridge Scene',
