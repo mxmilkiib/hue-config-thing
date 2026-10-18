@@ -149,6 +149,7 @@ input[type=range] { padding: 0; border: none; background: none; }
 
 /* Scene grid */
 .scene-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 6px; }
+.scenes-anims .scene-grid { grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); }
 
 /* Room selector */
 .room-selector { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
@@ -339,6 +340,9 @@ input[type=range] { padding: 0; border: none; background: none; }
 .anim-group .anim-actions { display: flex; gap: 4px; margin-top: 2px; }
 .anim-group.playing { border-color: var(--success); box-shadow: 0 0 0 1px var(--success); }
 .anim-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px; }
+.scenes-anims .anim-grid { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+.scenes-anims .scene-card .colors, .scenes-anims .anim-group .anim-colors { height: 19px; }
+.scenes-anims .scene-card .name, .scenes-anims .anim-group .anim-name { font-size: 12px; }
 
 /* Scenes left, animations right, balanced */
 .scenes-anims { display: grid; grid-template-columns: var(--sa-l, 1.75fr) 6px var(--sa-r, 1fr); gap: 14px; margin-top: 8px; align-items: start; }
@@ -364,7 +368,7 @@ input[type=range] { padding: 0; border: none; background: none; }
 .remote-tab:hover { border-color: var(--accent); }
 .remote-tab.selected { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent); }
 .remote-tab .rt-name { font-size: 11px; font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sequence-shelf { position: sticky; top: 0; z-index: 5; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 6px 10px; margin-bottom: 8px; }
+.sequence-shelf { position: sticky; top: 0; z-index: 5; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 6px 10px; margin-top: 12px; margin-bottom: 8px; }
 .sequence-shelf-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 4px; }
 .sequence-shelf-header strong { font-size: 11px; }
 .sequence-strip { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 4px; min-height: 32px; }
