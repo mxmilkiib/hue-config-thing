@@ -3424,9 +3424,9 @@ function inlineBtnCfgHtml(sensorId, btnNum) {
   const scenes = state.scenes || {};
   const prevMode = _cfgDlg.mode;
   const prevGroup = existing?.groupId || '';
-  const groupOpts = Object.entries(state.groups || {})
+  const groupRadio = field => Object.entries(state.groups || {})
     .filter(([_, g]) => g.type !== 'Entertainment')
-    .map(([gid, g]) => `<option value="${gid}" ${String(gid) === String(prevGroup) ? 'selected' : ''}>${escapeHtml(g.name)}</option>`).join('');
+    .map(([gid, g]) => `<button type="button" class="mode-opt${String(gid) === String(prevGroup) ? ' selected' : ''}" data-gid="${gid}" role="radio" aria-checked="${String(gid) === String(prevGroup)}" onclick="cfgDlgSetGroup('${field}', '${gid}')">${escapeHtml(g.name)}</button>`).join('');
 
   const cycleListHtml = _draftCycleScenes.map((sid, i) => {
     const sname = scenes[sid]?.name || sid;
@@ -3453,7 +3453,8 @@ function inlineBtnCfgHtml(sensorId, btnNum) {
 
     <div id="cfg-toggle-section">
       <div class="form-row"><label>Group / Room</label>
-        <select id="cfg-toggle-group">${groupOpts}</select>
+        <div class="group-radio" role="radiogroup">${groupRadio('cfg-toggle-group')}</div>
+        <input type="hidden" id="cfg-toggle-group" value="${prevGroup}">
       </div>
     </div>
 
@@ -3465,7 +3466,8 @@ function inlineBtnCfgHtml(sensorId, btnNum) {
 
     <div id="cfg-cycle-section" style="display:none">
       <div class="form-row"><label>Group / Room (for scene recall)</label>
-        <select id="cfg-cycle-group">${groupOpts}</select>
+        <div class="group-radio" role="radiogroup">${groupRadio('cfg-cycle-group')}</div>
+        <input type="hidden" id="cfg-cycle-group" value="${prevGroup}">
       </div>
       <div class="form-row"><label>Scene Cycle Order</label>
         <div class="cycle-list" id="cfg-cycle-list">${cycleListHtml || '<p class="muted">No scenes added yet.</p>'}</div>
@@ -3530,6 +3532,16 @@ function cfgDlgSetMode(mode) {
     el.setAttribute('aria-checked', on);
   });
   onCfgModeChange();
+}
+
+function cfgDlgSetGroup(field, gid) {
+  document.getElementById(field).value = gid;
+  const radio = document.getElementById(field).previousElementSibling;
+  radio?.querySelectorAll('.mode-opt').forEach(el => {
+    const on = el.dataset.gid === String(gid);
+    el.classList.toggle('selected', on);
+    el.setAttribute('aria-checked', on);
+  });
 }
 
 function onCfgModeChange() {
