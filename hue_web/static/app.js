@@ -560,16 +560,25 @@ function initDragDrop() {
 
   document.querySelectorAll('[data-sequence-strip]').forEach(strip => {
     strip.addEventListener('dragover', e => {
-      if (!_dragData?.id.startsWith('_seq_')) return;
+      if (_dragData?.type !== 'scene') return;
       e.preventDefault();
-      e.dataTransfer.dropEffect = 'move';
+      e.dataTransfer.dropEffect = _dragData.id.startsWith('_seq_') ? 'move' : 'copy';
       strip.querySelectorAll('.drag-over').forEach(chip => chip.classList.remove('drag-over'));
       e.target.closest('.sequence-chip')?.classList.add('drag-over');
+      if (!_dragData.id.startsWith('_seq_')) strip.classList.add('drag-over');
     });
+    strip.addEventListener('dragleave', () => strip.classList.remove('drag-over'));
     strip.addEventListener('drop', e => {
       e.preventDefault();
+      strip.classList.remove('drag-over');
       const id = _dragData?.id;
-      if (!id?.startsWith('_seq_')) return;
+      if (_dragData?.type !== 'scene' || !id) return;
+      // A regular scene dropped on the strip seeds a new sequence draft.
+      if (!id.startsWith('_seq_')) {
+        _dragData = null;
+        editSequence(null, [id]);
+        return;
+      }
       const sequences = getSequences();
       const from = sequences.findIndex(seq => seq.id === id);
       const target = e.target.closest('.sequence-chip');
@@ -674,7 +683,7 @@ function renderSequenceShelf() {
   </button>`).join('');
   return `<div class="sequence-shelf">
     <div class="sequence-shelf-header"><strong>Sequences</strong><span class="muted">Ordered lists of scenes - drag one onto a switch button below and each press steps to the next scene (cycle mode)</span><button class="btn sm" style="margin-left:auto" onclick="editSequence(null)">+ Sequence</button></div>
-    <div class="sequence-strip" data-sequence-strip>${chips || '<span class="muted">No sequences yet - create one, then drag it onto a switch button.</span>'}</div>
+    <div class="sequence-strip" data-sequence-strip>${chips || '<span class="muted">No sequences yet - drag a scene here to start one</span>'}</div>
   </div>`;
 }
 
@@ -1299,33 +1308,14 @@ async function applySequence(seqId, gid) {
 }
 
 // editSequence: opens a dialog to create/edit a sequence.
-function editSequence(seqId) {
+// seedIds pre-fills the step list (scene dropped onto the shelf strip).
+// Scenes are added by clicking cards in the swatch picker - click again
+// to remove a step.
+function editSequence(seqId, seedIds = null) {
   const seq = seqId ? getSequence(seqId) : null;
   const name = seq?.name || '';
   const sceneIds = seq?.sceneIds || [];
-  _seqEditIds = [...sceneIds];
-  const scenes = state.scenes || {};
-  const allScenes = Object.entries(scenes)
-    .filter(([id, s]) => {
-      const kind = classifyScene(id, s);
-      return kind !== 'he-effect';
-    })
-    .map(([id, s]) => ({ id, name: s.name || id }));
-  const palOpts = PALETTE_SCENES.map(p => ({ id: p.id, name: p.name }));
-  const allOpts = [...allScenes, ...palOpts];
-
-  const selectedHtml = sceneIds.map((sid, idx) => {
-    const sname = sid.startsWith('_pal_')
-      ? PALETTE_SCENES.find(p => p.id === sid)?.name || sid
-      : scenes[sid]?.name || sid;
-    return `<div class="cycle-list-item sequence-step" draggable="true" data-seq-idx="${idx}">
-      <span class="muted">${idx + 1}.</span>
-      <span class="pill">${sname}</span>
-      <span class="cycle-remove" tabindex="0" data-kb role="button" onclick="seqRemoveScene(${idx})" style="cursor:pointer;color:var(--danger)">&times;</span>
-    </div>`;
-  }).join('');
-
-  const opts = allOpts.map(o => `<option value="${o.id}">${escapeHtml(o.name)}</option>`).join('');
+  _seqEditIds = [...sceneIds, ...(seedIds || [])];
 
   showDialog(`
     <h2>${seq ? 'Edit' : 'Create'} Sequence</h2>
@@ -1335,19 +1325,65 @@ function editSequence(seqId) {
     </div>
     <div class="form-row">
       <label>Scenes in sequence (in cycle order)</label>
-      <p class="muted">Drag steps to reorder. Switch buttons accept bridge scenes from the selected room, not local palettes.</p>
-      <div class="cycle-list" id="seq-scenes">${selectedHtml || '<p class="muted">No scenes yet. Add some below.</p>'}</div>
+      <p class="muted">Click a scene below to add it; drag steps to reorder. Switch buttons accept bridge scenes from the selected room, not local palettes.</p>
+      <div class="cycle-list" id="seq-scenes"></div>
     </div>
-    <div class="cycle-add-row">
-      <select id="seq-add-select">${opts}</select>
-      <button class="btn sm" onclick="seqAddScene()">Add</button>
-    </div>
-    <div style="display:flex;gap:6px;margin-top:12px">
-      <button class="btn sm primary" onclick="seqSave('${seqId || ''}')">Save</button>
-      <button class="btn sm" onclick="closeDialog()">Cancel</button>
+    <div class="muted" style="font-size:9px;margin:4px 0 2px">Click to add a step:</div>
+    <div id="seq-picker">${seqScenePickerHtml()}</div>
+    <div class="actions">
+      <button class="btn" onclick="closeDialog()">Cancel</button>
+      <button class="btn primary" onclick="seqSave('${seqId || ''}')">Save</button>
     </div>
   `);
+  seqRenderEditList();
   initSequenceStepDrag();
+}
+
+// seqScenePickerHtml: grouped mini-scene-card picker for the sequence
+// editor. Palettes appear as a "Local Scenes" group first; builtin
+// scenes are deduplicated by name (preferring the selected room's
+// variant). Cards already in the sequence are dimmed.
+function seqScenePickerHtml() {
+  const scenes = state.scenes || {};
+  const groups = state.groups || {};
+  const byGroup = { '': PALETTE_SCENES.map(p => [p.id, { name: p.name }]) };
+  const seenBuiltin = new Set();
+  for (const [sid, sc] of Object.entries(scenes)) {
+    const kind = classifyScene(sid, sc);
+    if (kind === 'he-effect') continue;
+    if (kind === 'builtin') {
+      if (seenBuiltin.has(sc.name)) continue;
+      seenBuiltin.add(sc.name);
+      const roomId = _selectedRoom ? builtinSceneForRoom(sc.name, _selectedRoom) : null;
+      const useId = roomId || sid;
+      const useScene = scenes[useId] || sc;
+      (byGroup[useScene.group || ''] ||= []).push([useId, useScene]);
+      continue;
+    }
+    (byGroup[sc.group || ''] ||= []).push([sid, sc]);
+  }
+  const sections = Object.entries(byGroup)
+    .filter(([, list]) => list.length)
+    .sort(([a], [b]) => (a === '' ? -1 : b === '' ? 1 : (groups[a]?.name || 'zz').localeCompare(groups[b]?.name || 'zz')))
+    .map(([gid, list]) => {
+      const gname = gid === '' ? 'Local Scenes' : (groups[gid]?.name || `Group ${gid}`);
+      const cards = list.map(([sid]) => {
+        const inSeq = _seqEditIds.includes(sid);
+        return `<span class="picker-card${inSeq ? ' in-cycle' : ''}" tabindex="0" data-kb role="button" data-sid="${sid}" onclick="seqToggleScene('${sid}')">${miniSceneCard(sid)}</span>`;
+      }).join('');
+      return `<div class="picker-group">${escapeHtml(gname)}</div>${cards}`;
+    }).join('');
+  return `<div class="scene-picker">${sections || '<p class="muted">No scenes</p>'}</div>`;
+}
+
+function seqToggleScene(sid) {
+  if (!_seqEditIds) _seqEditIds = [];
+  const idx = _seqEditIds.indexOf(sid);
+  if (idx >= 0) _seqEditIds.splice(idx, 1);
+  else _seqEditIds.push(sid);
+  seqRenderEditList();
+  const picker = document.getElementById('seq-picker');
+  if (picker) picker.innerHTML = seqScenePickerHtml();
 }
 
 function initSequenceStepDrag() {
@@ -1384,16 +1420,6 @@ function initSequenceStepDrag() {
     from = null;
     list.querySelectorAll('.drag-over').forEach(step => step.classList.remove('drag-over'));
   });
-}
-
-function seqAddScene() {
-  const sel = document.getElementById('seq-add-select');
-  const sid = sel.value;
-  if (!sid) return;
-  _seqEditIds = _seqEditIds || [];
-  if (_seqEditIds.includes(sid)) return;
-  _seqEditIds.push(sid);
-  seqRenderEditList();
 }
 
 function seqRemoveScene(idx) {
