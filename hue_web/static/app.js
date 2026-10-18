@@ -114,7 +114,7 @@ function saveCache(s) {
 // ─────────────────────────────────────────────────────────────
 const PERSISTED_KEY = k =>
   k === 'hue_order_v1' || k === 'hue_expanded_remotes' || k === 'hue_sequences' ||
-  k === 'hue_selected_remote' || k.startsWith('btn_cfg_');
+  k === 'hue_selected_remote' || k === 'hue_scenes_split' || k.startsWith('btn_cfg_');
 const _lsSet = localStorage.setItem.bind(localStorage);
 const _lsDel = localStorage.removeItem.bind(localStorage);
 let _lsSyncTimer = null;
@@ -635,6 +635,32 @@ function initDragDrop() {
       const sceneId = _dragData.id;
       _dragData = null;
       dropSceneOnLight(lightId, sceneId);
+    });
+  });
+
+  // Scenes/Animations split divider
+  document.querySelectorAll('[data-col-split]').forEach(handle => {
+    handle.addEventListener('mousedown', e => {
+      e.preventDefault();
+      const grid = handle.parentElement;
+      handle.classList.add('active');
+      const frac = ev => {
+        const r = grid.getBoundingClientRect();
+        return Math.min(0.8, Math.max(0.2, (ev.clientX - r.left) / r.width));
+      };
+      const onMove = ev => {
+        const f = frac(ev);
+        grid.style.setProperty('--sa-l', `${f.toFixed(3)}fr`);
+        grid.style.setProperty('--sa-r', `${(1 - f).toFixed(3)}fr`);
+      };
+      const onUp = ev => {
+        document.removeEventListener('mousemove', onMove);
+        document.removeEventListener('mouseup', onUp);
+        handle.classList.remove('active');
+        try { localStorage.setItem('hue_scenes_split', frac(ev).toFixed(3)); } catch {}
+      };
+      document.addEventListener('mousemove', onMove);
+      document.addEventListener('mouseup', onUp);
     });
   });
 
@@ -1198,8 +1224,12 @@ function renderScenes() {
   const animCards = _rlAnimGroups.map(g => animGroupCard(g, gid)).join('');
   const grid = `<div class="scene-grid" data-scene-grid="global">${cards}</div>`;
   if (!animCards) return `<div style="margin-top:8px">${grid}</div>`;
-  return `<div class="scenes-anims">
+  // Split ratio persists as the left column's share of the row.
+  const split = parseFloat(localStorage.getItem('hue_scenes_split'));
+  const f = isNaN(split) ? 0.636 : Math.min(0.8, Math.max(0.2, split));
+  return `<div class="scenes-anims" style="--sa-l:${f}fr;--sa-r:${(1 - f).toFixed(3)}fr">
     <div>${grid}</div>
+    <div class="col-split" data-col-split title="Drag to resize"></div>
     <div><div class="anim-grid">${animCards}</div></div>
   </div>`;
 }
