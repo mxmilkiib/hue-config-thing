@@ -2567,10 +2567,14 @@ function renderRemoteAccordion() {
         const eventRows = [];
         const ALL_EVENT_TYPES = [0, 1, 2, 3, 4]; // initial_press, repeat, short_release, long_release, long_press
         const evCfgMap = {}; // per-event-type local configs, collected in the else branch below
-        // Per-press-type Set button: opens the config dialog on that event,
-        // so mode/repeat editing doesn't depend on discovering drag-and-drop.
-        const setBtn = (evCode, label = 'Set') =>
-          `<button class="btn sm" style="margin-left:auto" onclick="event.stopPropagation();configureButton('${id}', ${btnNum}, ${evCode})">${label}</button>`;
+        // Per-press-type Set button: toggles the inline editor for that
+        // event, so mode/repeat editing doesn't depend on discovering
+        // drag-and-drop. "+ Repeat" rows preselect cycle mode.
+        const setBtn = (evCode, label = 'Set', forceMode = null) => {
+          const open = _inlineBtnCfg && String(_inlineBtnCfg.sensorId) === String(id)
+            && _inlineBtnCfg.btnNum === btnNum && _inlineBtnCfg.eventCode === evCode;
+          return `<button class="btn sm${open ? ' primary' : ''}" style="margin-left:auto" onclick="event.stopPropagation();toggleInlineBtnCfg('${id}', ${btnNum}, ${evCode}, ${forceMode ? `'${forceMode}'` : 'null'})">${open ? 'Done' : label}</button>`;
+        };
 
         if (cfg?.mode === 'cycle' && cfg.sceneIds?.length) {
           // Local cycle config: show each press count with its scene inline
@@ -2586,7 +2590,7 @@ function renderRemoteAccordion() {
             <span class="dot off"></span>
             <span class="ev-label muted">${cfg.sceneIds.length + 1}x press</span>
             <span class="drop-hint" style="padding:0">Drag scene here</span>
-            ${setBtn(cfg.eventCode || evCodeFor(btnNum, SHORT_RELEASE), '+ Repeat')}
+            ${setBtn(cfg.eventCode || evCodeFor(btnNum, SHORT_RELEASE), '+ Repeat', 'cycle')}
           </div>`);
         } else {
           // Show each native event with its detected behavior
@@ -2652,7 +2656,7 @@ function renderRemoteAccordion() {
                 <span class="dot off"></span>
                 <span class="ev-label muted">${evLabel} &middot; ${behavior.sceneIds.length + 1}x</span>
                 <span class="drop-hint" style="padding:0">Drag scene here</span>
-                ${setBtn(evCode, '+ Repeat')}
+                ${setBtn(evCode, '+ Repeat', 'cycle')}
               </div>`);
             } else if (behavior?.type === 'scene') {
               const mc = miniSceneCard(behavior.sceneId);
@@ -2743,9 +2747,10 @@ function renderRemoteAccordion() {
               return `<span class="btn-cfg-badge" title="${EVENT_NAMES[c.et]} - on-bridge rules">${EVENT_SHORT[c.et]}·${lbl}<span class="cfg-clear" tabindex="0" data-kb role="button" onclick="event.stopPropagation();clearButtonConfig('${id}', ${btnNum}, ${c.code})" title="Clear">&times;</span></span>`;
             }).join('')}
             ${!hasAnyCfg && eventRows.length === 0 ? '<span class="btn-drop-hint">drag scene here</span>' : ''}
-            <span class="btn-actions"><button class="btn sm" onclick="configureButton('${id}', ${btnNum})">Config</button>${cfg ? `<button class="btn sm danger" onclick="clearButtonConfig('${id}', ${btnNum})">Clear</button>` : ''}</span>
+            <span class="btn-actions"><button class="btn sm" onclick="toggleInlineBtnCfg('${id}', ${btnNum})">Config</button>${cfg ? `<button class="btn sm danger" onclick="clearButtonConfig('${id}', ${btnNum})">Clear</button>` : ''}</span>
           </div>
           <div class="btn-events">${eventRows.join('')}</div>
+          ${(_inlineBtnCfg && String(_inlineBtnCfg.sensorId) === String(id) && _inlineBtnCfg.btnNum === btnNum) ? inlineBtnCfgHtml(id, btnNum) : ''}
         </div>`;
       }).join('');
 
@@ -3076,9 +3081,10 @@ function renderRemote(id, s) {
         <div class="event-detail">${eventDetails}</div>
       </div>
       <div class="btn-actions">
-        <button class="btn sm configure-btn" onclick="configureButton(${id}, ${btnNum})">${cfg ? 'Reconfigure' : 'Configure'}</button>
+        <button class="btn sm configure-btn" onclick="toggleInlineBtnCfg('${id}', ${btnNum})">${cfg ? 'Reconfigure' : 'Configure'}</button>
         ${cfg ? `<button class="btn sm danger configure-btn" onclick="clearButtonConfig(${id}, ${btnNum})">Clear</button>` : ''}
       </div>
+      ${(_inlineBtnCfg && String(_inlineBtnCfg.sensorId) === String(id) && _inlineBtnCfg.btnNum === btnNum) ? inlineBtnCfgHtml(id, btnNum) : ''}
     </div>`;
   }).join('');
 
@@ -3352,10 +3358,15 @@ function configSummaryHtml(cfg) {
 }
 
 let _cfgDlg = null; // { sensorId, btnNum, eventCode, mode, sceneId }
+// _inlineBtnCfg: which button cell is showing the inline editor. Only one
+// can be open at a time, which keeps the cfg-* element IDs unique.
+let _inlineBtnCfg = null; // { sensorId, btnNum, eventCode }
 
-function configureButton(sensorId, btnNum, eventCode) {
+// openInlineBtnCfg: expands the config editor inside the button cell
+// instead of a modal. forceMode preselects a mode (e.g. 'cycle' when
+// "+ Repeat" was clicked on a non-cycle row).
+function openInlineBtnCfg(sensorId, btnNum, eventCode, forceMode = null) {
   const s = state.sensors[sensorId];
-  const btnName = BUTTON_NAMES[btnNum] || `Button ${btnNum}`;
   // Offer only the event types this button's hardware actually emits.
   const input = s.capabilities?.inputs?.[btnNum - 1];
   const emitted = (input?.events || []).map(e => e.buttonevent);
@@ -3365,21 +3376,40 @@ function configureButton(sensorId, btnNum, eventCode) {
   const evCode = eventCode != null ? eventCode
     : (getButtonConfig(sensorId, btnNum)?.eventCode ?? defaultEv);
   const existing = getButtonConfig(sensorId, btnNum, evCode);
-  const groups = state.groups || {};
-  const scenes = state.scenes || {};
-  const groupOpts = Object.entries(groups)
-    .filter(([_, g]) => g.type !== 'Entertainment')
-    .map(([gid, g]) => `<option value="${gid}">${escapeHtml(g.name)}</option>`).join('');
-  const prevMode = existing?.mode || 'toggle';
-  const prevGroup = existing?.groupId || '';
   _draftCycleScenes = [...(existing?.sceneIds || [])];
-  _cfgDlg = { sensorId, btnNum, eventCode: evCode, mode: prevMode, sceneId: existing?.sceneId || '' };
+  _cfgDlg = { sensorId, btnNum, eventCode: evCode, mode: forceMode || existing?.mode || 'toggle', sceneId: existing?.sceneId || '' };
+  _inlineBtnCfg = { sensorId: String(sensorId), btnNum, eventCode: evCode };
+  _expandedRemotes?.add(String(sensorId));
+  renderTab();
+  if (document.getElementById('cfg-mode')) onCfgModeChange();
+  document.querySelector('.btn-cfg-inline')?.scrollIntoView({ block: 'nearest' });
+}
 
-  const evPills = evTypes.map(code => {
-    const c = getButtonConfig(sensorId, btnNum, code);
-    const tag = c ? ` <span class="ev-mode-tag">${c.mode}${c.mode === 'cycle' && c.sceneIds?.length ? ' ' + c.sceneIds.length + 'x' : ''}</span>` : '';
-    return `<span class="cfg-ev-pill${code === evCode ? ' active' : ''}" tabindex="0" data-kb role="button" onclick="cfgDlgSetEvent('${sensorId}', ${btnNum}, ${code})">${EVENT_NAMES[evTypeOf(code)] || code}${tag}</span>`;
-  }).join('');
+function closeInlineBtnCfg() {
+  _inlineBtnCfg = null;
+  _cfgDlg = null;
+  renderTab();
+}
+
+function toggleInlineBtnCfg(sensorId, btnNum, evCode, forceMode = null) {
+  const sameRow = _inlineBtnCfg && String(_inlineBtnCfg.sensorId) === String(sensorId)
+    && _inlineBtnCfg.btnNum === btnNum && _inlineBtnCfg.eventCode === evCode && !forceMode;
+  if (sameRow) { closeInlineBtnCfg(); return; }
+  openInlineBtnCfg(sensorId, btnNum, evCode, forceMode);
+}
+
+// inlineBtnCfgHtml: the former dialog body rendered inside the button
+// cell. The press event is fixed by which row's Set was clicked, so the
+// event pills are replaced by a label naming the event being edited.
+function inlineBtnCfgHtml(sensorId, btnNum) {
+  const evCode = _cfgDlg.eventCode;
+  const existing = getButtonConfig(sensorId, btnNum, evCode);
+  const scenes = state.scenes || {};
+  const prevMode = _cfgDlg.mode;
+  const prevGroup = existing?.groupId || '';
+  const groupOpts = Object.entries(state.groups || {})
+    .filter(([_, g]) => g.type !== 'Entertainment')
+    .map(([gid, g]) => `<option value="${gid}" ${String(gid) === String(prevGroup) ? 'selected' : ''}>${escapeHtml(g.name)}</option>`).join('');
 
   const cycleListHtml = _draftCycleScenes.map((sid, i) => {
     const sname = scenes[sid]?.name || sid;
@@ -3392,12 +3422,9 @@ function configureButton(sensorId, btnNum, eventCode) {
     </div>`;
   }).join('');
 
-  showDialog(`
-    <h2>Configure ${btnName} — ${escapeHtml(s.name)}</h2>
-    <div class="form-row"><label>Press event</label>
-      <div class="cfg-ev-pills">${evPills}</div>
-    </div>
-    <div class="form-row"><label>Button Action Mode</label>
+  const evName = EVENT_NAMES[evTypeOf(evCode)] || `event ${evCode}`;
+  return `<div class="btn-cfg-inline">
+    <div class="form-row"><label>${escapeHtml(evName)} - mode</label>
       <select id="cfg-mode" onchange="onCfgModeChange()">
         <option value="toggle" ${prevMode==='toggle'?'selected':''}>Toggle Group On/Off</option>
         <option value="scene" ${prevMode==='scene'?'selected':''}>Recall Scene</option>
@@ -3430,24 +3457,11 @@ function configureButton(sensorId, btnNum, eventCode) {
     </div>
 
     <div class="dlg-error" id="cfg-error"></div>
-    <div class="actions">
-      <button class="btn" onclick="closeDialog()">Cancel</button>
-      <button class="btn primary" onclick="saveButtonConfig('${sensorId}', ${btnNum})">Save</button>
+    <div class="btn-actions" style="justify-content:flex-end;margin-top:6px">
+      <button class="btn sm" onclick="closeInlineBtnCfg()">Cancel</button>
+      <button class="btn sm primary" onclick="saveButtonConfig('${sensorId}', ${btnNum})">Save</button>
     </div>
-  `);
-
-  if (prevGroup) {
-    const tg = document.getElementById('cfg-toggle-group');
-    if (tg) tg.value = prevGroup;
-    const cg = document.getElementById('cfg-cycle-group');
-    if (cg) cg.value = prevGroup;
-  }
-  onCfgModeChange();
-}
-
-function cfgDlgSetEvent(sensorId, btnNum, evCode) {
-  closeDialog();
-  configureButton(sensorId, btnNum, evCode);
+  </div>`;
 }
 
 // cfgScenePickerHtml: grouped swatch picker for bridge scenes. mode 'scene'
@@ -3563,7 +3577,8 @@ async function saveButtonConfig(sensorId, btnNum) {
   if (config) {
     saveButtonConfigLocal(sensorId, btnNum, config, eventCode);
   }
-  closeDialog();
+  _inlineBtnCfg = null;
+  _cfgDlg = null;
   loadState();
 }
 

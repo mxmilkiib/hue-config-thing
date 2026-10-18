@@ -259,12 +259,11 @@ input[type=range] { padding: 0; border: none; background: none; }
 .btn-cell .event-toggle.open::before { content: '\25BC '; font-size: 8px; }
 .btn-cell .event-detail { display: none; }
 .btn-cell .event-detail.open { display: block; }
-.cfg-ev-pills { display: flex; flex-wrap: wrap; gap: 4px; }
-.cfg-ev-pill { font-size: 10px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; color: var(--text-dim); }
-.cfg-ev-pill:hover { color: var(--text); }
-.cfg-ev-pill.active { border-color: var(--accent); color: var(--text); }
-.ev-mode-tag { margin-left: 4px; font-size: 9px; color: var(--accent); }
-.cfg-ev-pill.active .ev-mode-tag { color: var(--accent); }
+.btn-cfg-inline { border: 1px solid var(--accent); border-radius: var(--radius); padding: 6px; margin-top: 4px; background: var(--bg); }
+.btn-cfg-inline .form-row { margin-bottom: 6px; }
+.btn-cfg-inline .scene-picker { max-height: 120px; }
+.btn-cfg-inline .mode-desc { font-size: 9px; }
+.btn-cfg-inline .dlg-error { margin-top: 4px; }
 .scene-picker { display: flex; flex-wrap: wrap; gap: 3px; max-height: 160px; overflow: auto; border: 1px solid var(--border); border-radius: 4px; padding: 4px; background: var(--bg); }
 .scene-picker .picker-group { width: 100%; font-size: 9px; color: var(--text-dimmer); text-transform: uppercase; margin: 4px 0 1px; }
 .scene-picker .picker-card { cursor: pointer; border: 1px solid transparent; border-radius: var(--radius); }
