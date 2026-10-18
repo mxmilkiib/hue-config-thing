@@ -351,7 +351,6 @@ function updateHeader() {
   document.getElementById('bridge-info').textContent =
     `${cfg.name || 'Hue'} | ${cfg.modelid || '?'} | API ${cfg.apiversion || '?'} | FW ${cfg.swversion || '?'}`;
   document.getElementById('last-refresh').textContent = new Date().toLocaleTimeString();
-  updateTabLabel();
 
   const ruleCount = Object.keys(state.rules || {}).length;
   const ruleLimit = 200;
@@ -423,11 +422,7 @@ function renderNavigation() {
   ).join('') : '';
 }
 
-function updateTabLabel() {
-  const section = activeSection();
-  const view = section.views.find(([tab]) => tab === currentTab);
-  document.getElementById('header-tab-label').textContent = section.views.length > 1 ? `${section.label} / ${view[1]}` : section.label;
-}
+
 
 function toggleHeader() {
   document.getElementById('header').classList.toggle('expanded');
@@ -443,7 +438,6 @@ function switchTab(tab, updateHash = true) {
   _lastSectionView[activeSection().id] = tab;
   if (updateHash && location.hash.slice(1) !== tab) location.hash = tab;
   renderNavigation();
-  updateTabLabel();
   renderTab();
 }
 

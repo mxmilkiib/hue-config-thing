@@ -12,13 +12,12 @@
     <div id="header-bar" onclick="toggleHeader()">
       <svg class="chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 2 L8 6 L4 10"/></svg>
       <h1>hue-config-thing</h1>
+      <nav id="nav" aria-label="Sections" onclick="event.stopPropagation()"></nav>
+      <nav id="subnav" aria-label="Views" onclick="event.stopPropagation()"></nav>
       <span class="bridge-info" id="bridge-info"></span>
       <span id="last-refresh"></span>
-      <span id="header-tab-label" class="muted" style="font-size:11px"></span>
       <button class="btn sm" onclick="event.stopPropagation(); loadState()">Refresh</button>
     </div>
-    <nav id="nav" aria-label="Sections"></nav>
-    <nav id="subnav" aria-label="Views"></nav>
     <div id="notice" role="alert"></div>
     <div id="save-status" role="status" aria-live="polite"></div>
     <div id="header-body"></div>
