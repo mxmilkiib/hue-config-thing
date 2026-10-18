@@ -158,6 +158,8 @@ input[type=range] { padding: 0; border: none; background: none; }
 .room-pick-name { font-size: 12px; font-weight: 600; }
 .room-pick-count { font-size: 10px; color: var(--text-dim); }
 .room-pick-dots { display: flex; flex-wrap: wrap; gap: 3px; min-height: 8px; }
+.room-pick-add { flex: 0 0 auto; justify-content: center; align-items: center; border-style: dashed; color: var(--text-dim); }
+.room-pick-add:hover { color: var(--accent); }
 .room-light-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-dimmer); }
 .room-light-dot.on { background: var(--success); }
 .holon-header label { font-size: 10px; color: var(--text-dim); white-space: nowrap; }
@@ -338,7 +340,7 @@ input[type=range] { padding: 0; border: none; background: none; }
 
 /* Scenes left, animations right, balanced */
 .scenes-anims { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 14px; margin-top: 8px; align-items: start; }
-.scenes-anims .col-label { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-dim); margin-bottom: 6px; }
+
 @media (max-width: 900px) { .scenes-anims { grid-template-columns: 1fr; } }
 
 /* Split layout (cleanup view) */

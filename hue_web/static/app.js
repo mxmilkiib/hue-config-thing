@@ -669,7 +669,6 @@ function initDragDrop() {
 // ─────────────────────────────────────────────────────────────
 function renderOverview() {
   return `
-    <div style="margin-bottom:8px"><button class="btn sm" onclick="createGroup()">+ Create Group</button></div>
     ${renderLeftPanel()}
     ${renderSequenceShelf()}
     ${renderRemoteAccordion()}
@@ -1055,7 +1054,7 @@ function renderRoomSelector() {
       <span class="room-pick-dots" role="img" aria-label="${onCount} of ${lights.length} lights on">${dots}</span>
     </button>`;
   }).join('');
-  return `<div class="room-selector">${buttons}</div>`;
+  return `<div class="room-selector">${buttons}<button type="button" class="room-pick room-pick-add" onclick="createGroup()"><span class="room-pick-name">+ Group</span></button></div>`;
 }
 
 function selectRoom(gid) {
@@ -1200,8 +1199,8 @@ function renderScenes() {
   const grid = `<div class="scene-grid" data-scene-grid="global">${cards}</div>`;
   if (!animCards) return `<div style="margin-top:8px">${grid}</div>`;
   return `<div class="scenes-anims">
-    <div><div class="col-label">Scenes</div>${grid}</div>
-    <div><div class="col-label">Animations</div><div class="anim-grid">${animCards}</div></div>
+    <div>${grid}</div>
+    <div><div class="anim-grid">${animCards}</div></div>
   </div>`;
 }
 
