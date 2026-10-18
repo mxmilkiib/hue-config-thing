@@ -3442,11 +3442,12 @@ function inlineBtnCfgHtml(sensorId, btnNum) {
   const evName = EVENT_NAMES[evTypeOf(evCode)] || `event ${evCode}`;
   return `<div class="btn-cfg-inline">
     <div class="form-row"><label>${escapeHtml(evName)} - mode</label>
-      <select id="cfg-mode" onchange="onCfgModeChange()">
-        <option value="toggle" ${prevMode==='toggle'?'selected':''}>Toggle Group On/Off</option>
-        <option value="scene" ${prevMode==='scene'?'selected':''}>Recall Scene</option>
-        <option value="cycle" ${prevMode==='cycle'?'selected':''}>Cycle Through Scenes</option>
-      </select>
+      <div class="mode-radio" role="radiogroup">
+        <button type="button" class="mode-opt${prevMode==='toggle'?' selected':''}" data-mode="toggle" role="radio" aria-checked="${prevMode==='toggle'}" onclick="cfgDlgSetMode('toggle')">Toggle On/Off</button>
+        <button type="button" class="mode-opt${prevMode==='scene'?' selected':''}" data-mode="scene" role="radio" aria-checked="${prevMode==='scene'}" onclick="cfgDlgSetMode('scene')">Recall Scene</button>
+        <button type="button" class="mode-opt${prevMode==='cycle'?' selected':''}" data-mode="cycle" role="radio" aria-checked="${prevMode==='cycle'}" onclick="cfgDlgSetMode('cycle')">Cycle Scenes</button>
+      </div>
+      <input type="hidden" id="cfg-mode" value="${prevMode}">
     </div>
     <div class="mode-desc" id="cfg-mode-desc"></div>
 
@@ -3518,6 +3519,17 @@ function cycleAddSceneById(sid) {
   refreshCycleList(_cfgDlg.sensorId, _cfgDlg.btnNum);
   const picker = document.getElementById('cfg-cycle-picker');
   if (picker) picker.innerHTML = cfgScenePickerHtml('cycle');
+}
+
+function cfgDlgSetMode(mode) {
+  document.getElementById('cfg-mode').value = mode;
+  _cfgDlg.mode = mode;
+  document.querySelectorAll('.mode-radio .mode-opt').forEach(el => {
+    const on = el.dataset.mode === mode;
+    el.classList.toggle('selected', on);
+    el.setAttribute('aria-checked', on);
+  });
+  onCfgModeChange();
 }
 
 function onCfgModeChange() {

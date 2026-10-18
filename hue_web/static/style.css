@@ -267,6 +267,10 @@ input[type=range] { padding: 0; border: none; background: none; }
 .btn-cfg-inline .form-row { margin-bottom: 6px; }
 .btn-cfg-inline .scene-picker { max-height: 120px; }
 .btn-cfg-inline .mode-desc { font-size: 9px; }
+.mode-radio { display: flex; gap: 4px; }
+.mode-opt { flex: 1; padding: 3px 6px; font-size: 10px; background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); color: var(--text-dim); cursor: pointer; }
+.mode-opt:hover { color: var(--text); border-color: var(--accent); }
+.mode-opt.selected { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
 .btn-cfg-inline .dlg-error { margin-top: 4px; }
 .scene-picker { display: flex; flex-wrap: wrap; gap: 3px; max-height: 160px; overflow: auto; border: 1px solid var(--border); border-radius: 4px; padding: 4px; background: var(--bg); }
 .scene-picker .picker-group { width: 100%; font-size: 9px; color: var(--text-dimmer); text-transform: uppercase; margin: 4px 0 1px; }
