@@ -668,10 +668,10 @@ function initDragDrop() {
 // ─────────────────────────────────────────────────────────────
 function renderOverview() {
   return `
+    <div style="margin-bottom:8px"><button class="btn sm" onclick="createGroup()">+ Create Group</button></div>
+    ${renderLeftPanel()}
     ${renderSequenceShelf()}
     ${renderRemoteAccordion()}
-    <div style="margin:10px 0 8px"><button class="btn sm" onclick="createGroup()">+ Create Group</button></div>
-    ${renderLeftPanel()}
   `;
 }
 
@@ -681,8 +681,8 @@ function renderSequenceShelf() {
     <span>${escapeHtml(seq.name)}</span><span class="muted">${seq.sceneIds.length} steps</span>
   </button>`).join('');
   return `<div class="sequence-shelf">
-    <div class="sequence-shelf-header"><strong>Sequences</strong><span class="muted">Drag onto switch buttons, or reorder here</span><button class="btn sm" style="margin-left:auto" onclick="editSequence(null)">+ Sequence</button></div>
-    <div class="sequence-strip" data-sequence-strip>${chips || '<span class="muted">Create a sequence to drag onto a switch.</span>'}</div>
+    <div class="sequence-shelf-header"><strong>Sequences</strong><span class="muted">Ordered lists of scenes - drag one onto a switch button below and each press steps to the next scene (cycle mode)</span><button class="btn sm" style="margin-left:auto" onclick="editSequence(null)">+ Sequence</button></div>
+    <div class="sequence-strip" data-sequence-strip>${chips || '<span class="muted">No sequences yet - create one, then drag it onto a switch button.</span>'}</div>
   </div>`;
 }
 
