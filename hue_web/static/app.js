@@ -707,7 +707,7 @@ function renderSequenceShelf() {
     <span>${escapeHtml(seq.name)}</span><span class="muted">${seq.sceneIds.length} steps</span>
   </button>`).join('');
   return `<div class="sequence-shelf">
-    <div class="sequence-shelf-header"><strong>Sequences</strong><span class="muted">Ordered lists of scenes - drag one onto a switch button below and each press steps to the next scene (cycle mode)</span><button class="btn sm" style="margin-left:auto" onclick="editSequence(null)">+ Sequence</button></div>
+    <div class="sequence-shelf-header"><strong>Sequences</strong><span class="muted">Ordered lists of scenes - drag one onto a switch button below and each press steps to the next scene (cycle mode)</span><span style="margin-left:auto"></span><button class="btn sm" onclick="expandAllRemotes(true)">Expand all</button><button class="btn sm" onclick="expandAllRemotes(false)">Collapse all</button><button class="btn sm" onclick="editSequence(null)">+ Sequence</button></div>
     <div class="sequence-strip" data-sequence-strip>${chips || '<span class="muted">No sequences yet - drag a scene here to start one</span>'}</div>
   </div>`;
 }
@@ -2542,14 +2542,7 @@ function renderRemoteAccordion() {
   if (!remotes.length) return '<p class="muted">No remotes found.</p>';
   if (_expandedRemotes === null) _expandedRemotes = new Set([remotes[0][0]]);
 
-  const toolbar = `<div class="remote-toolbar">
-    <strong>Switches</strong>
-    <span class="muted" style="font-size:10px">Configured buttons run as rules on the bridge - they keep working when this app is closed</span>
-    <button class="btn sm" onclick="expandAllRemotes(true)">Expand all</button>
-    <button class="btn sm" onclick="expandAllRemotes(false)">Collapse all</button>
-  </div>`;
-
-  return toolbar + `<div class="remote-accordion">${remotes.map(([id, s]) => {
+  return `<div class="remote-accordion">${remotes.map(([id, s]) => {
     const selected = _expandedRemotes.has(String(id));
     const battery = s.config?.battery;
     const batteryStr = battery != null ? `${battery}%` : '';
