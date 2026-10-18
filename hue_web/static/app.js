@@ -1233,7 +1233,7 @@ function sceneCardForPalette(p, gid) {
     <div class="colors">${segs}</div>
     <span class="name" title="${escapeHtml(p.name)}">${escapeHtml(p.name)}</span>
     <div class="meta">
-      <button type="button" class="cycle-toggle${isAnim?' on':''}" aria-pressed="${isAnim}" onclick="event.stopPropagation(); toggleAnimation('${animKey}','pal','${p.id}','${gid}')" title="${isAnim?'Stop':'Start'} browser color cycle (every 2 seconds)">&#x21BB; Cycle ${isAnim?'On':'Off'}</button>
+      <button type="button" class="cycle-toggle${isAnim?' on':''}" aria-pressed="${isAnim}" onclick="event.stopPropagation(); toggleAnimation('${animKey}','pal','${p.id}','${gid}')" title="${isAnim?'Stop':'Start'} browser color cycle (every 2 seconds)">&#x21BB; Cycle</button>
     </div>
   </div>`;
 }
@@ -1509,7 +1509,7 @@ function sceneCardForRoom(id, s, gid) {
     ${sceneColors(displayScene)}
     <span class="name" title="${escapeHtml(s.name||'?')}">${escapeHtml(s.name || '?')}</span>
     <div class="meta">
-      <button type="button" class="cycle-toggle${isAnim?' on':''}" aria-pressed="${isAnim}" onclick="event.stopPropagation(); toggleAnimation('${animKey}','scene','${id}','${gid}')" title="${isAnim?'Stop':'Start'} browser color cycle (every 2 seconds)">&#x21BB; Cycle ${isAnim?'On':'Off'}</button>
+      <button type="button" class="cycle-toggle${isAnim?' on':''}" aria-pressed="${isAnim}" onclick="event.stopPropagation(); toggleAnimation('${animKey}','scene','${id}','${gid}')" title="${isAnim?'Stop':'Start'} browser color cycle (every 2 seconds)">&#x21BB; Cycle</button>
       <button type="button" class="cycle-toggle" onclick="event.stopPropagation(); editSceneLights('${id}')" title="Edit stored per-light states">Edit</button>
     </div>
   </div>`;
