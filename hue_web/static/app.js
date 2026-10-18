@@ -1080,8 +1080,10 @@ function renderRoomSelector() {
     const selected = String(_selectedRoom) === String(gid);
     return `<button type="button" class="room-pick${selected ? ' selected' : ''}" data-room-id="${gid}" aria-pressed="${selected}" onclick="selectRoom('${gid}')">
       <span class="room-pick-name">${escapeHtml(g.name)}</span>
-      <span class="room-pick-count">${onCount}/${lights.length} ${g.type === 'Entertainment' ? 'area' : 'room'}</span>
-      <span class="room-pick-dots" role="img" aria-label="${onCount} of ${lights.length} lights on">${dots}</span>
+      <span class="room-pick-side">
+        <span class="room-pick-count">${onCount}/${lights.length} ${g.type === 'Entertainment' ? 'area' : 'room'}</span>
+        <span class="room-pick-dots" role="img" aria-label="${onCount} of ${lights.length} lights on">${dots}</span>
+      </span>
     </button>`;
   }).join('');
   return `<div class="room-selector">${buttons}<button type="button" class="room-pick room-pick-add" onclick="createGroup()"><span class="room-pick-name">+ Group</span></button></div>`;
@@ -2172,13 +2174,13 @@ function renderLeftPanel() {
   const orderedLights = getOrderedLights(gid, g);
   const cards = orderedLights.map(lid => lights[lid] ? renderLightCard(lid, lights[lid]) : '').join('');
 
-  return `${renderRoomControls(gid, g, orderedLights)}
-    ${renderRoomSelector()}
+  return `${renderRoomSelector()}
     <div class="holon" style="margin-top:8px">
       <div class="holon-body">
         <div class="light-grid" data-light-grid="${gid}">${cards}</div>
       </div>
     </div>
+    ${renderRoomControls(gid, g, orderedLights)}
     ${renderScenes()}`;
 }
 
