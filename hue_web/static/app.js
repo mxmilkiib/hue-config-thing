@@ -1510,6 +1510,7 @@ function sceneCardForRoom(id, s, gid) {
     <span class="name" title="${escapeHtml(s.name||'?')}">${escapeHtml(s.name || '?')}</span>
     <div class="meta">
       <button type="button" class="cycle-toggle${isAnim?' on':''}" aria-pressed="${isAnim}" onclick="event.stopPropagation(); toggleAnimation('${animKey}','scene','${id}','${gid}')" title="${isAnim?'Stop':'Start'} browser color cycle (every 2 seconds)">&#x21BB; Cycle ${isAnim?'On':'Off'}</button>
+      <button type="button" class="cycle-toggle" onclick="event.stopPropagation(); editSceneLights('${id}')" title="Edit stored per-light states">Edit</button>
     </div>
   </div>`;
 }
@@ -1577,6 +1578,92 @@ async function recallSceneToRoom(sceneId, gid) {
   stopAnimationsForRoom(gid);
   _selectedScenes[gid] = sceneId;
   updateLocalState({});
+}
+
+// ─────────────────────────────────────────────────────────────
+// Scene lightstate editor.
+// Edits the per-light states stored inside a scene on the bridge
+// (PUT scenes/{id}/lightstates/{lid}) without recalling it — on, bri,
+// and ct when the stored state has one. "Use live" copies a light's
+// current state into the row so a tweaked room can be captured.
+// ─────────────────────────────────────────────────────────────
+let _sceneEdit = null; // { sceneId, edits: { lid: {on,bri,ct?} } }
+
+function editSceneLights(sceneId) {
+  const s = state.scenes[sceneId];
+  if (!s) return;
+  const lightstates = s.lightstates || {};
+  const lids = Object.keys(lightstates);
+  if (!lids.length) {
+    showToast('Lightstates not loaded yet for this scene — they fetch progressively after load.', 'error');
+    return;
+  }
+  _sceneEdit = { sceneId, edits: {} };
+  const rows = lids.map(lid => {
+    const ls = lightstates[lid];
+    const l = state.lights[lid] || {};
+    _sceneEdit.edits[lid] = { on: ls.on ?? true, bri: ls.bri ?? 254 };
+    if (ls.ct != null) _sceneEdit.edits[lid].ct = ls.ct;
+    const hasCt = ls.ct != null || l.capabilities?.control?.ct != null;
+    return `<div class="se-row" data-lid="${lid}">
+      <span class="se-name" title="${escapeHtml(l.name || 'Light ' + lid)}">${escapeHtml(l.name || 'Light ' + lid)}</span>
+      <label class="muted" style="white-space:nowrap"><input type="checkbox" class="se-on" ${(ls.on ?? true) ? 'checked' : ''} onchange="seUpdate('${lid}')"> on</label>
+      <input type="range" class="se-bri" min="0" max="254" value="${ls.bri ?? 254}" oninput="seUpdate('${lid}')" title="Brightness">
+      ${hasCt ? `<input type="range" class="se-ct" min="153" max="500" value="${ls.ct ?? 366}" oninput="seUpdate('${lid}')" title="Colour temperature (mirek)">` : ''}
+      <button class="btn sm" onclick="seUseLive('${lid}')" title="Copy this light's current state">Use live</button>
+    </div>`;
+  }).join('');
+  showDialog(`
+    <h2>Edit lightstates — ${escapeHtml(s.name || sceneId)}</h2>
+    <p class="muted" style="margin-bottom:10px">Writes to the scene stored on the bridge; the room's current state is not touched.</p>
+    <div class="se-list">${rows}</div>
+    <div class="actions">
+      <button class="btn" onclick="closeDialog()">Cancel</button>
+      <button class="btn primary" onclick="saveSceneLightstates('${sceneId}')">Save</button>
+    </div>
+  `);
+}
+
+function seUpdate(lid) {
+  const row = document.querySelector(`.se-row[data-lid="${lid}"]`);
+  if (!row || !_sceneEdit) return;
+  _sceneEdit.edits[lid].on = row.querySelector('.se-on').checked;
+  _sceneEdit.edits[lid].bri = parseInt(row.querySelector('.se-bri').value);
+  const ct = row.querySelector('.se-ct');
+  if (ct) _sceneEdit.edits[lid].ct = parseInt(ct.value);
+}
+
+function seUseLive(lid) {
+  const live = state.lights?.[lid]?.state;
+  const row = document.querySelector(`.se-row[data-lid="${lid}"]`);
+  if (!live || !row || !_sceneEdit) return;
+  const edit = _sceneEdit.edits[lid];
+  edit.on = live.on ?? true;
+  edit.bri = live.bri ?? 254;
+  row.querySelector('.se-on').checked = edit.on;
+  row.querySelector('.se-bri').value = edit.bri;
+  const ct = row.querySelector('.se-ct');
+  if (ct && live.ct != null) { edit.ct = live.ct; ct.value = live.ct; }
+}
+
+async function saveSceneLightstates(sceneId) {
+  if (!_sceneEdit) return;
+  const edits = _sceneEdit.edits;
+  const lids = Object.keys(edits);
+  showToast(`Saving ${lids.length} lightstate(s) to scene...`, 'saving');
+  const results = await Promise.allSettled(
+    lids.map(lid => v1Put(`scenes/${sceneId}/lightstates/${lid}`, edits[lid]))
+  );
+  const failures = [];
+  results.forEach((r, i) => {
+    if (r.status === 'rejected') failures.push(lids[i]);
+    else Object.assign(state.scenes[sceneId].lightstates[lids[i]], edits[lids[i]]);
+  });
+  _sceneEdit = null;
+  closeDialog();
+  commitState();
+  if (failures.length) showError(new Error(`Failed to save lightstate(s) for light(s): ${failures.join(', ')}`));
+  else showToast(`Saved ${lids.length} lightstate(s).`, 'done');
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -3986,6 +4073,7 @@ function renderEntertainment() {
       <h2>${ec.metadata?.name || ec.name || '?'} ${statusBadge}
         <span class="actions">
           <button class="btn sm ${status === 'active' ? '' : 'primary'}" onclick="setEntertainment('${ec.id}', ${status !== 'active'})">${status === 'active' ? 'Stop' : 'Start'}</button>
+          <button class="btn sm" onclick="editEntertainmentPositions('${ec.id}')">Positions</button>
           <button class="btn sm danger" onclick="deleteEntertainment('${ec.id}')">Delete</button>
         </span></h2>
       <div class="muted" style="margin-bottom:8px">ID: ${ec.id} | Type: ${ec.configuration_type} | ${channels.length} channels</div>
@@ -4016,6 +4104,97 @@ async function deleteEntertainment(id) {
   state.entertainment_configurations = (state.entertainment_configurations || []).filter(e => e.id !== id);
   commitState();
   showToast(`Deleted entertainment area "${ec?.metadata?.name || id}".`, 'done');
+}
+
+// ─────────────────────────────────────────────────────────────
+// Entertainment position editor.
+// Draggable room map for an area's service_locations: x -1..1
+// (left/right), y -1..1 (back at top/front at bottom), z 0..1 height
+// via per-row sliders. Saved with PUT entertainment_configuration
+// {locations:{service_locations:[...]}}; position 0 of each service is
+// the dragged one, additional positions are left untouched.
+// ─────────────────────────────────────────────────────────────
+let _entPos = null; // { ecId, locs: [{service, positions, x, y, z}] }
+
+function editEntertainmentPositions(ecId) {
+  const ec = (state.entertainment_configurations || []).find(e => e.id === ecId);
+  const sl = ec?.locations?.service_locations || [];
+  if (!sl.length) { showToast('No service locations on this area.', 'error'); return; }
+  _entPos = {
+    ecId,
+    locs: sl.map(l => ({
+      service: l.service,
+      positions: l.positions || [{}],
+      x: l.positions?.[0]?.x ?? 0,
+      y: l.positions?.[0]?.y ?? 0,
+      z: l.positions?.[0]?.z ?? 0.5,
+    })),
+  };
+  const dots = _entPos.locs.map((l, i) =>
+    `<div class="ent-dot" data-idx="${i}" style="left:${((l.x + 1) / 2 * 100).toFixed(1)}%;top:${((l.y + 1) / 2 * 100).toFixed(1)}%">${i + 1}</div>`).join('');
+  const zRows = _entPos.locs.map((l, i) =>
+    `<div class="se-row"><span class="se-name">${i + 1} <span class="muted mono">${l.service.rid.slice(0, 8)}</span></span>
+      <input type="range" min="0" max="1" step="0.05" value="${l.z}" oninput="_entPos.locs[${i}].z=parseFloat(this.value); this.nextElementSibling.textContent=parseFloat(this.value).toFixed(2)"><span class="muted" style="width:30px;text-align:right">${l.z.toFixed(2)}</span></div>`).join('');
+  showDialog(`
+    <h2>Positions — ${escapeHtml(ec.metadata?.name || ecId)}</h2>
+    <p class="muted" style="margin-bottom:8px">Drag the dots to where each light sits (top = back). Height (z) is set per light below.</p>
+    <div class="ent-map" id="ent-map">
+      <span class="ent-map-label" style="top:2px;left:6px">back</span>
+      <span class="ent-map-label" style="bottom:2px;left:6px">front</span>
+      ${dots}
+    </div>
+    <div style="margin-top:10px">${zRows}</div>
+    <div class="actions">
+      <button class="btn" onclick="closeDialog()">Cancel</button>
+      <button class="btn primary" onclick="saveEntertainmentPositions()">Save</button>
+    </div>
+  `);
+  const map = document.getElementById('ent-map');
+  map.querySelectorAll('.ent-dot').forEach(dot => {
+    dot.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      dot.setPointerCapture(e.pointerId);
+      const move = ev => {
+        const r = map.getBoundingClientRect();
+        const i = parseInt(dot.dataset.idx);
+        const x = Math.round(Math.min(1, Math.max(-1, ((ev.clientX - r.left) / r.width) * 2 - 1)) * 100) / 100;
+        const y = Math.round(Math.min(1, Math.max(-1, ((ev.clientY - r.top) / r.height) * 2 - 1)) * 100) / 100;
+        _entPos.locs[i].x = x;
+        _entPos.locs[i].y = y;
+        dot.style.left = ((x + 1) / 2 * 100) + '%';
+        dot.style.top = ((y + 1) / 2 * 100) + '%';
+      };
+      const up = () => {
+        dot.removeEventListener('pointermove', move);
+        dot.removeEventListener('pointerup', up);
+      };
+      dot.addEventListener('pointermove', move);
+      dot.addEventListener('pointerup', up);
+    });
+  });
+}
+
+async function saveEntertainmentPositions() {
+  if (!_entPos) return;
+  const { ecId, locs } = _entPos;
+  const body = {
+    locations: {
+      service_locations: locs.map(l => ({
+        service: l.service,
+        positions: l.positions.map((p, pi) => pi === 0 ? { ...p, x: l.x, y: l.y, z: l.z } : p),
+      })),
+    },
+  };
+  try {
+    await v2Put(`entertainment_configuration/${ecId}`, body);
+  } catch (e) {
+    showError(e);
+    return;
+  }
+  _entPos = null;
+  closeDialog();
+  await loadState(); // channel positions are bridge-derived — refetch
+  showToast('Positions saved.', 'done');
 }
 
 let _entertainmentLights = [];

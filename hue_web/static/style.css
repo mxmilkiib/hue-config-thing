@@ -306,6 +306,18 @@ input[type=range] { padding: 0; border: none; background: none; }
 .cycle-list .cycle-item .cycle-remove:hover { color: var(--danger); }
 .cycle-add-row { display: flex; gap: 6px; margin-top: 6px; }
 .cycle-add-row select { flex: 1; }
+
+/* Scene lightstate editor rows */
+.se-list { display: flex; flex-direction: column; gap: 6px; max-height: 50vh; overflow-y: auto; margin-bottom: 8px; }
+.se-row { display: flex; align-items: center; gap: 8px; }
+.se-row .se-name { flex: 0 0 120px; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.se-row input[type=range] { flex: 1; min-width: 50px; }
+
+/* Entertainment position map */
+.ent-map { position: relative; width: 100%; max-width: 440px; height: 260px; background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); touch-action: none; }
+.ent-map-label { position: absolute; font-size: 9px; color: var(--text-dimmer); text-transform: uppercase; letter-spacing: 0.5px; pointer-events: none; }
+.ent-dot { position: absolute; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; transform: translate(-50%, -50%); cursor: grab; user-select: none; }
+.ent-dot:active { cursor: grabbing; }
 .mode-desc { font-size: 10px; color: var(--text-dim); margin: 4px 0 8px; padding: 4px 6px; background: var(--bg); border-radius: 3px; border: 1px solid var(--border); }
 
 /* Animation group cards */
