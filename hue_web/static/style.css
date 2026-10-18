@@ -350,7 +350,7 @@ input[type=range] { padding: 0; border: none; background: none; }
 
 /* Scenes left, animations right, balanced */
 .scenes-anims { display: grid; grid-template-columns: var(--sa-l, 1.75fr) 4px var(--sa-r, 1fr); gap: 6px; margin-top: 8px; align-items: start; }
-.col-split { cursor: col-resize; border-radius: 3px; align-self: stretch; background: var(--bg); }
+.col-split { cursor: col-resize; border-radius: 3px; align-self: stretch; background: #1e212c; }
 .col-split:hover, .col-split.active { background: var(--accent); }
 
 @media (max-width: 900px) { .scenes-anims { grid-template-columns: 1fr; } .col-split { display: none; } }
