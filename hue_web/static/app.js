@@ -1075,7 +1075,7 @@ function renderRoomSelector() {
     const dots = lights.map(lid => {
       const light = state.lights?.[lid];
       const on = !!light?.state?.on;
-      return `<span class="room-light-dot${on ? ' on' : ''}" title="${escapeHtml(light?.name || `Light ${lid}`)}: ${on ? 'on' : 'off'}" aria-hidden="true"></span>`;
+      return `<span class="room-light-dot${on ? ' on' : ''}" style="${light ? `background:${lightColor(light)}` : ''}" title="${escapeHtml(light?.name || `Light ${lid}`)}: ${on ? 'on' : 'off'}" aria-hidden="true"></span>`;
     }).join('');
     const selected = String(_selectedRoom) === String(gid);
     return `<button type="button" class="room-pick${selected ? ' selected' : ''}" data-room-id="${gid}" aria-pressed="${selected}" onclick="selectRoom('${gid}')">
