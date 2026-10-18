@@ -1063,22 +1063,6 @@ function selectRoom(gid) {
   renderTab();
 }
 
-function renderRoomBriBar() {
-  const gid = _selectedRoom;
-  const g = state.groups?.[gid];
-  if (!g) return '';
-  const lights = g.lights || [];
-  const onLights = lights.filter(lid => state.lights?.[lid]?.state?.on);
-  if (!onLights.length) return '';
-  const avgBri = Math.round(onLights.reduce((sum, lid) => sum + (state.lights[lid].state.bri || 0), 0) / onLights.length);
-  const pct = Math.round(avgBri / 254 * 100);
-  return `<div class="room-bri-bar">
-    <label>Brightness</label>
-    <input type="range" min="1" max="254" value="${avgBri}" oninput="document.getElementById('room-bri-val').textContent=Math.round(this.value/254*100)+'%'" onchange="setGroupBri('${gid}', this.value)">
-    <span class="bri-val" id="room-bri-val">${pct}%</span>
-  </div>`;
-}
-
 let _groupBriTimer = null;
 async function setGroupBri(gid, val) {
   const bri = parseInt(val);
@@ -2153,29 +2137,42 @@ function renderLeftPanel() {
   const gid = _selectedRoom;
   const g = groups[gid];
   const orderedLights = getOrderedLights(gid, g);
-  const onCount = orderedLights.filter(lid => lights[lid]?.state?.on).length;
   const cards = orderedLights.map(lid => lights[lid] ? renderLightCard(lid, lights[lid]) : '').join('');
 
   return `${renderRoomSelector()}
-    ${renderRoomBriBar()}
     <div class="holon" style="margin-top:8px">
-      <div class="holon-header">
-        <span class="name">${escapeHtml(g.name)}</span>
-        <span class="muted" style="font-size:10px">${onCount}/${orderedLights.length} on &middot; ${g.type === 'Entertainment' ? 'area' : 'room'}</span>
-        <div class="actions">
-          <button class="btn sm primary" style="min-width:40px" onclick="setGroup(${gid},{on:true})">On</button>
-          <button class="btn sm" style="min-width:40px" onclick="setGroup(${gid},{on:false})">Off</button>
-          <button class="btn sm" onclick="groupAction(${gid})">Control</button>
-          <button class="btn sm" onclick="editGroup(${gid})">Edit</button>
-          <button class="btn sm danger" onclick="deleteGroup(${gid})">Del</button>
-          <button class="btn sm" onclick="saveSceneDialog(${gid})">Save Scene</button>
-        </div>
-      </div>
+      ${renderRoomControls(gid, g, orderedLights)}
       <div class="holon-body">
         <div class="light-grid" data-light-grid="${gid}">${cards}</div>
       </div>
     </div>
     ${renderScenes()}`;
+}
+
+// renderRoomControls: single header row for the selected room - on-count,
+// brightness slider, and the room action buttons. The room selector above
+// already shows which room is active, so no title is repeated here.
+function renderRoomControls(gid, g, orderedLights) {
+  const lights = state.lights || {};
+  const onLights = orderedLights.filter(lid => lights[lid]?.state?.on);
+  const avgBri = onLights.length
+    ? Math.round(onLights.reduce((sum, lid) => sum + (lights[lid].state.bri || 0), 0) / onLights.length)
+    : (g.action?.bri || 128);
+  const pct = Math.round(avgBri / 254 * 100);
+  return `<div class="holon-header">
+    <span class="muted" style="font-size:10px;white-space:nowrap">${onLights.length}/${orderedLights.length} on</span>
+    <label>Brightness</label>
+    <input type="range" min="1" max="254" value="${avgBri}" oninput="document.getElementById('room-bri-val').textContent=Math.round(this.value/254*100)+'%'" onchange="setGroupBri('${gid}', this.value)">
+    <span class="bri-val" id="room-bri-val">${pct}%</span>
+    <div class="actions">
+      <button class="btn sm primary" style="min-width:40px" onclick="setGroup(${gid},{on:true})">On</button>
+      <button class="btn sm" style="min-width:40px" onclick="setGroup(${gid},{on:false})">Off</button>
+      <button class="btn sm" onclick="groupAction(${gid})">Control</button>
+      <button class="btn sm" onclick="editGroup(${gid})">Edit</button>
+      <button class="btn sm danger" onclick="deleteGroup(${gid})">Del</button>
+      <button class="btn sm" onclick="saveSceneDialog(${gid})">Save Scene</button>
+    </div>
+  </div>`;
 }
 
 function groupAction(id) {

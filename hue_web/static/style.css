@@ -160,10 +160,9 @@ input[type=range] { padding: 0; border: none; background: none; }
 .room-pick-dots { display: flex; flex-wrap: wrap; gap: 3px; min-height: 8px; }
 .room-light-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-dimmer); }
 .room-light-dot.on { background: var(--success); }
-.room-bri-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; padding: 6px 10px; background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); }
-.room-bri-bar label { font-size: 10px; color: var(--text-dim); white-space: nowrap; }
-.room-bri-bar input[type=range] { flex: 1; min-width: 0; }
-.room-bri-bar .bri-val { font-size: 11px; font-weight: 600; min-width: 36px; text-align: right; }
+.holon-header label { font-size: 10px; color: var(--text-dim); white-space: nowrap; }
+.holon-header input[type=range] { flex: 1; min-width: 60px; }
+.holon-header .bri-val { font-size: 11px; font-weight: 600; min-width: 36px; text-align: right; }
 .scene-card { background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); padding: 3px 6px 5px; cursor: pointer; transition: border-color 0.15s, background 0.15s; display: flex; flex-direction: column; gap: 3px; }
 .scene-card:hover { border-color: var(--accent); background: var(--border); }
 .scene-card.selected { border-color: var(--accent); background: var(--border); box-shadow: 0 0 0 1px var(--accent); }
