@@ -188,6 +188,8 @@ input[type=range] { padding: 0; border: none; background: none; }
 .scene-card .meta .cycle-toggle { margin-left: auto; padding: 1px 5px; font-size: 10px; white-space: nowrap; background: transparent; border: 1px solid var(--border); border-radius: var(--radius); color: var(--text-dim); cursor: pointer; }
 .scene-card .meta .cycle-toggle:hover { color: var(--text); border-color: var(--accent); }
 .scene-card .meta .cycle-toggle.on { color: var(--success); border-color: var(--success); }
+.scene-card .meta .edit-toggle { padding: 1px 5px; font-size: 10px; white-space: nowrap; background: transparent; border: 1px solid var(--border); border-radius: var(--radius); color: var(--text-dim); cursor: pointer; }
+.scene-card .meta .edit-toggle:hover { color: var(--text); border-color: var(--accent); }
 .scene-card .separator { height: 1px; margin: 1px 0; }
 .scene-card .kind-palette .separator { background: #4ecdc4; }
 .scene-card .kind-builtin .separator { background: #6fa8dc; }

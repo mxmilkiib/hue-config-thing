@@ -1509,8 +1509,8 @@ function sceneCardForRoom(id, s, gid) {
     ${sceneColors(displayScene)}
     <span class="name" title="${escapeHtml(s.name||'?')}">${escapeHtml(s.name || '?')}</span>
     <div class="meta">
+      <button type="button" class="edit-toggle" onclick="event.stopPropagation(); editSceneLights('${id}')" title="Edit stored per-light states">Edit</button>
       <button type="button" class="cycle-toggle${isAnim?' on':''}" aria-pressed="${isAnim}" onclick="event.stopPropagation(); toggleAnimation('${animKey}','scene','${id}','${gid}')" title="${isAnim?'Stop':'Start'} browser colour cycle (every 2s) - runs in this tab only, stops when it closes">&#x21BB; Cycle</button>
-      <button type="button" class="cycle-toggle" onclick="event.stopPropagation(); editSceneLights('${id}')" title="Edit stored per-light states">Edit</button>
     </div>
   </div>`;
 }
