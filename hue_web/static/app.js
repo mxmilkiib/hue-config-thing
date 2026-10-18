@@ -1233,7 +1233,7 @@ function sceneCardForPalette(p, gid) {
     <div class="colors">${segs}</div>
     <span class="name" title="${escapeHtml(p.name)}">${escapeHtml(p.name)}</span>
     <div class="meta">
-      <button type="button" class="cycle-toggle${isAnim?' on':''}" aria-pressed="${isAnim}" onclick="event.stopPropagation(); toggleAnimation('${animKey}','pal','${p.id}','${gid}')" title="${isAnim?'Stop':'Start'} browser color cycle (every 2 seconds)">&#x21BB; Cycle</button>
+      <button type="button" class="cycle-toggle${isAnim?' on':''}" aria-pressed="${isAnim}" onclick="event.stopPropagation(); toggleAnimation('${animKey}','pal','${p.id}','${gid}')" title="${isAnim?'Stop':'Start'} browser colour cycle (every 2s) - runs in this tab only, stops when it closes">&#x21BB; Cycle</button>
     </div>
   </div>`;
 }
@@ -1509,7 +1509,7 @@ function sceneCardForRoom(id, s, gid) {
     ${sceneColors(displayScene)}
     <span class="name" title="${escapeHtml(s.name||'?')}">${escapeHtml(s.name || '?')}</span>
     <div class="meta">
-      <button type="button" class="cycle-toggle${isAnim?' on':''}" aria-pressed="${isAnim}" onclick="event.stopPropagation(); toggleAnimation('${animKey}','scene','${id}','${gid}')" title="${isAnim?'Stop':'Start'} browser color cycle (every 2 seconds)">&#x21BB; Cycle</button>
+      <button type="button" class="cycle-toggle${isAnim?' on':''}" aria-pressed="${isAnim}" onclick="event.stopPropagation(); toggleAnimation('${animKey}','scene','${id}','${gid}')" title="${isAnim?'Stop':'Start'} browser colour cycle (every 2s) - runs in this tab only, stops when it closes">&#x21BB; Cycle</button>
       <button type="button" class="cycle-toggle" onclick="event.stopPropagation(); editSceneLights('${id}')" title="Edit stored per-light states">Edit</button>
     </div>
   </div>`;
@@ -2496,6 +2496,7 @@ function renderRemoteAccordion() {
 
   const toolbar = `<div class="remote-toolbar">
     <strong>Switches</strong>
+    <span class="muted" style="font-size:10px">Configured buttons run as rules on the bridge - they keep working when this app is closed</span>
     <button class="btn sm" onclick="expandAllRemotes(true)">Expand all</button>
     <button class="btn sm" onclick="expandAllRemotes(false)">Collapse all</button>
   </div>`;
@@ -2721,7 +2722,7 @@ function renderRemoteAccordion() {
             <span class="btn-name">${btnName}</span>
             ${evChips.map(c => {
               const lbl = c.cfg.mode === 'cycle' && c.cfg.sceneIds?.length ? `cycle×${c.cfg.sceneIds.length}` : c.cfg.mode;
-              return `<span class="btn-cfg-badge" title="${EVENT_NAMES[c.et]}">${EVENT_SHORT[c.et]}·${lbl}<span class="cfg-clear" tabindex="0" data-kb role="button" onclick="event.stopPropagation();clearButtonConfig('${id}', ${btnNum}, ${c.code})" title="Clear">&times;</span></span>`;
+              return `<span class="btn-cfg-badge" title="${EVENT_NAMES[c.et]} - on-bridge rules">${EVENT_SHORT[c.et]}·${lbl}<span class="cfg-clear" tabindex="0" data-kb role="button" onclick="event.stopPropagation();clearButtonConfig('${id}', ${btnNum}, ${c.code})" title="Clear">&times;</span></span>`;
             }).join('')}
             ${!hasAnyCfg && eventRows.length === 0 ? '<span class="btn-drop-hint">drag scene here</span>' : ''}
             <span class="btn-actions"><button class="btn sm" onclick="configureButton('${id}', ${btnNum})">Config</button>${cfg ? `<button class="btn sm danger" onclick="clearButtonConfig('${id}', ${btnNum})">Clear</button>` : ''}</span>
@@ -3746,6 +3747,7 @@ function renderRules() {
         <span id="rules-visible" class="muted">${entries.length} shown</span>
       </div>
       <p id="rules-empty" class="muted" style="display:none">No matching rules.</p>
+      <p class="muted" style="font-size:10px;margin-bottom:8px">All rules execute on the bridge (v1) — they fire whether or not this app is open, and each one costs a slot in the 200-rule table.</p>
       <div class="table-scroll"><table>
         <tr><th>ID</th><th>Rule</th><th>Status</th><th>Times</th><th>Last</th><th>Actions</th></tr>
         ${rows}
