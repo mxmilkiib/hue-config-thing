@@ -1212,8 +1212,12 @@ function renderScenes() {
     return s ? sceneCardForRoom(id, s, gid) : '';
   }).join('');
   const animCards = _rlAnimGroups.map(g => animGroupCard(g, gid)).join('');
-  const animSection = animCards ? `<div class="anim-grid" style="margin-top:8px">${animCards}</div>` : '';
-  return `<div class="scene-grid" style="margin-top:8px" data-scene-grid="global">${cards}</div>${animSection}`;
+  const grid = `<div class="scene-grid" data-scene-grid="global">${cards}</div>`;
+  if (!animCards) return `<div style="margin-top:8px">${grid}</div>`;
+  return `<div class="scenes-anims">
+    <div><div class="col-label">Scenes</div>${grid}</div>
+    <div><div class="col-label">Animations</div><div class="anim-grid">${animCards}</div></div>
+  </div>`;
 }
 
 // sceneCardForPalette: renders a palette scene card.
