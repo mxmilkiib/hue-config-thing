@@ -149,6 +149,7 @@ input[type=range] { padding: 0; border: none; background: none; }
 
 /* Scene grid */
 .scene-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 6px; }
+.scenes-anims .scene-grid { grid-template-columns: repeat(auto-fill, minmax(105px, 1fr)); }
 
 /* Room selector */
 .room-selector { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
@@ -337,6 +338,9 @@ input[type=range] { padding: 0; border: none; background: none; }
 .anim-group .anim-actions { display: flex; gap: 4px; margin-top: 2px; }
 .anim-group.playing { border-color: var(--success); box-shadow: 0 0 0 1px var(--success); }
 .anim-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px; }
+.scenes-anims .anim-grid { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
+.scenes-anims .scene-card .colors, .scenes-anims .anim-group .anim-colors { height: 13px; }
+.scenes-anims .scene-card .name, .scenes-anims .anim-group .anim-name { font-size: 10px; }
 
 /* Scenes left, animations right, balanced */
 .scenes-anims { display: grid; grid-template-columns: var(--sa-l, 1.75fr) 6px var(--sa-r, 1fr); gap: 14px; margin-top: 8px; align-items: start; }
@@ -345,11 +349,20 @@ input[type=range] { padding: 0; border: none; background: none; }
 
 @media (max-width: 900px) { .scenes-anims { grid-template-columns: 1fr; } .col-split { display: none; } }
 
-/* Split layout (cleanup view) */
+/* Split layout: left column rooms/scenes, right column the remote panel */
 .split-layout { display: flex; gap: 12px; align-items: flex-start; }
-.remote-accordion .remote-grid { grid-template-columns: 1fr; }
-.remote-accordion .holon-header, .remote-accordion .btn-cell .btn-header, .remote-accordion .event-row, .remote-accordion .holon-header .actions { flex-wrap: wrap; }
-.remote-accordion .remote-accordion-item .holon-header .name { flex: 1 1 100px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.split-left { flex: 1 1 0; min-width: 0; }
+.split-right { flex: 0 0 430px; min-width: 0; align-self: flex-start; position: sticky; top: 0; }
+@media (max-width: 1100px) { .split-layout { flex-direction: column; } .split-right { flex: 1; width: 100%; position: static; } }
+.remote-panel { display: flex; flex-direction: column; gap: 8px; }
+.remote-panel .remote-grid { grid-template-columns: 1fr; }
+.remote-panel .holon-header, .remote-panel .btn-cell .btn-header, .remote-panel .event-row, .remote-panel .holon-header .actions { flex-wrap: wrap; }
+.remote-panel .remote-accordion-item .holon-header .name { flex: 1 1 100px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.remote-tabs { display: flex; flex-direction: column; gap: 4px; }
+.remote-tab { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; padding: 5px 8px; background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+.remote-tab:hover { border-color: var(--accent); }
+.remote-tab.selected { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent); }
+.remote-tab .rt-name { font-size: 11px; font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sequence-shelf { position: sticky; top: 0; z-index: 5; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 6px 10px; margin-bottom: 8px; }
 .sequence-shelf-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 4px; }
 .sequence-shelf-header strong { font-size: 11px; }
@@ -360,15 +373,11 @@ input[type=range] { padding: 0; border: none; background: none; }
 .sequence-chip.drag-over, .sequence-step.drag-over { border-color: var(--accent); background: var(--accent-soft); }
 .sequence-strip.drag-over { outline: 1px dashed var(--accent); outline-offset: 2px; border-radius: var(--radius); }
 .sequence-step { border: 1px solid var(--border); padding: 4px; cursor: grab; }
-/* Remote accordion (horizontal strip across the top of the overview) */
+/* Remote panel: one expanded remote card in the right column */
 
-.remote-accordion { display: flex; gap: 8px; overflow-x: auto; padding-top: 6px; align-items: flex-end; transform: scaleY(-1); }
-.remote-accordion > * { transform: scaleY(-1); }
-.remote-accordion-item { flex: 0 0 300px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
-.remote-accordion-item.expanded { flex-basis: min(420px, 92vw); }
+.remote-accordion-item { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
 .remote-accordion-item.expanded { border-color: var(--accent); }
 .remote-accordion-item .holon-header { padding: 6px 10px; }
-.remote-accordion-item .chevron { width: 12px; height: 12px; flex-shrink: 0; }
 .remote-accordion-item .holon-body { padding: 6px 10px; }
 .remote-summary-list { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
 .remote-summary { background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); padding: 6px 10px; cursor: pointer; display: flex; align-items: center; gap: 8px; transition: border-color 0.15s, background 0.15s; }

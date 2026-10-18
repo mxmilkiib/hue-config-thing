@@ -695,9 +695,13 @@ function initDragDrop() {
 // ─────────────────────────────────────────────────────────────
 function renderOverview() {
   return `
-    ${renderLeftPanel()}
-    ${renderSequenceShelf()}
-    ${renderRemoteAccordion()}
+    <div class="split-layout">
+      <div class="split-left">
+        ${renderLeftPanel()}
+        ${renderSequenceShelf()}
+      </div>
+      <div class="split-right">${renderRemoteAccordion()}</div>
+    </div>
   `;
 }
 
@@ -707,7 +711,7 @@ function renderSequenceShelf() {
     <span>${escapeHtml(seq.name)}</span><span class="muted">${seq.sceneIds.length} steps</span>
   </button>`).join('');
   return `<div class="sequence-shelf">
-    <div class="sequence-shelf-header">${chips ? '' : '<span class="muted">No sequences yet - drag a scene here to start one</span>'}<strong>Sequences</strong><span style="margin-left:auto"></span><button class="btn sm" onclick="expandAllRemotes(true)">Expand all</button><button class="btn sm" onclick="expandAllRemotes(false)">Collapse all</button><button class="btn sm" onclick="editSequence(null)">+ Sequence</button></div>
+    <div class="sequence-shelf-header">${chips ? '' : '<span class="muted">No sequences yet - drag a scene here to start one</span>'}<strong>Sequences</strong><span style="margin-left:auto"></span><button class="btn sm" onclick="editSequence(null)">+ Sequence</button></div>
     <div class="sequence-strip" data-sequence-strip>${chips}</div>
   </div>`;
 }
@@ -2540,23 +2544,17 @@ function renderRemoteAccordion() {
     s.type === 'ZLLSwitch' || s.type === 'ZGPSwitch' || s.type === 'CLIPSwitch'
   );
   if (!remotes.length) return '<p class="muted">No remotes found.</p>';
-  if (_expandedRemotes === null) _expandedRemotes = new Set([remotes[0][0]]);
+  // Single-open: exactly one remote panel is expanded at a time; the
+  // tab row above switches between remotes.
+  if (_expandedRemotes === null || !_expandedRemotes.size) _expandedRemotes = new Set([remotes[0][0]]);
+  const selEntry = remotes.find(([id]) => _expandedRemotes.has(String(id))) || remotes[0];
 
-  return `<div class="remote-accordion">${remotes.map(([id, s]) => {
-    const selected = _expandedRemotes.has(String(id));
+  const tabs = remotes.map(([id, s]) => {
+    const selected = String(id) === String(selEntry[0]);
     const battery = s.config?.battery;
-    const batteryStr = battery != null ? `${battery}%` : '';
     const inputs = s.capabilities?.inputs || [];
-    const configured = inputs.filter((_, i) => {
-      const btnNum = i + 1;
-      if (getButtonConfig(id, btnNum)) return true;
-      return [0,1,2,3,4].some(et => getButtonConfig(id, btnNum, evCodeFor(btnNum, et)));
-    }).length;
     const batteryBadge = battery != null ?
       (battery > 50 ? '<span class="badge green">' : battery > 15 ? '<span class="badge amber">' : '<span class="badge red">') + `${battery}%</span>` : '';
-
-    // Compact per-button mode summary visible on the collapsed card so
-    // configured actions are recognisable without expanding the remote.
     const btnSumChips = inputs.map((input, i) => {
       const btnNum = i + 1;
       const codes = (input.events || []).map(e => e.buttonevent);
@@ -2567,12 +2565,24 @@ function renderRemoteAccordion() {
         .map(c => c.mode === 'cycle' && c.sceneIds?.length ? `cycle×${c.sceneIds.length}` : c.mode))];
       return modes.length ? `<span class="btn-sum-chip" title="Button ${btnNum}">${btnNum}:${modes.join('+')}</span>` : '';
     }).join('');
+    return `<div class="remote-tab${selected ? ' selected' : ''}" tabindex="0" data-kb role="button" onclick="selectRemote('${id}')">
+      <span class="rt-name">${escapeHtml(s.name)}</span>${!s.config?.reachable ? '<span class="badge red">unreachable</span>' : ''}${btnSumChips}${batteryBadge}
+    </div>`;
+  }).join('');
 
-    let bodyHtml = '';
-    if (selected) {
-      const rules = getRemoteRules(id);
-      const scenes = state.scenes || {};
-      const buttons = inputs.map((input, i) => {
+  return `<div class="remote-panel"><div class="remote-tabs">${tabs}</div>${remoteCardHtml(selEntry[0], selEntry[1])}</div>`;
+}
+
+// remoteCardHtml: the expanded card for the selected remote - per-button
+// event rows plus the inline config editor.
+function remoteCardHtml(id, s) {
+    const battery = s.config?.battery;
+    const inputs = s.capabilities?.inputs || [];
+    const batteryBadge = battery != null ?
+      (battery > 50 ? '<span class="badge green">' : battery > 15 ? '<span class="badge amber">' : '<span class="badge red">') + `${battery}%</span>` : '';
+    const rules = getRemoteRules(id);
+    const scenes = state.scenes || {};
+    const buttons = inputs.map((input, i) => {
         const btnNum = i + 1;
         const btnName = BUTTON_NAMES[btnNum] || `Button ${btnNum}`;
         const cfg = getButtonConfig(id, btnNum);
@@ -2777,39 +2787,21 @@ function renderRemoteAccordion() {
         </div>`;
       }).join('');
 
-      bodyHtml = `<div class="holon-body">
-        <div class="remote-grid">${buttons}</div>
-      </div>`;
-    }
-
-    return `<div class="holon remote-accordion-item${selected ? ' expanded' : ''}" id="remote-${id}">
-      <div class="holon-header" tabindex="0" data-kb role="button" onclick="selectRemote('${id}')" style="cursor:pointer">
-        <svg class="chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" style="transition:transform 0.15s;${selected ? 'transform:rotate(90deg);' : ''}"><path d="M4 2 L8 6 L4 10"/></svg>
+    return `<div class="holon remote-accordion-item expanded" id="remote-${id}">
+      <div class="holon-header">
         <span class="name">${escapeHtml(s.name)}</span>
         <span class="muted" style="font-size:10px">${inputs.length} btns</span>
-        ${btnSumChips}
         ${batteryBadge}
         ${!s.config?.reachable ? '<span class="badge red">unreachable</span>' : ''}
       </div>
-      ${bodyHtml}
+      <div class="holon-body">
+        <div class="remote-grid">${buttons}</div>
+      </div>
     </div>`;
-  }).join('')}</div>`;
 }
 
 function selectRemote(id) {
-  if (_expandedRemotes === null) _expandedRemotes = new Set();
-  if (_expandedRemotes.has(id)) _expandedRemotes.delete(id);
-  else _expandedRemotes.add(id);
-  saveExpandedRemotes();
-  renderTab();
-}
-
-function expandAllRemotes(expand) {
-  _expandedRemotes = expand
-    ? new Set(Object.entries(state.sensors || {})
-        .filter(([_, s]) => ['ZLLSwitch', 'ZGPSwitch', 'CLIPSwitch'].includes(s.type))
-        .map(([id]) => String(id)))
-    : new Set();
+  _expandedRemotes = new Set([String(id)]);
   saveExpandedRemotes();
   renderTab();
 }
