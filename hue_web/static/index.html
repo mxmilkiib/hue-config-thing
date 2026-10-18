@@ -43,6 +43,8 @@ body { background: var(--bg); color: var(--text); font: 13px/1.4 -apple-system, 
 #save-status { display: none; padding: 6px 12px; background: var(--accent-soft); color: var(--text); font-size: 12px; }
 #save-status.visible { display: block; }
 #save-status.done { background: rgba(34,197,94,0.12); color: var(--success); }
+#save-status.idle { background: var(--surface2); color: var(--text-dim); }
+#save-status .btn { padding: 0 8px; margin-left: 8px; font-size: 11px; vertical-align: 1px; }
 #save-status.error { background: #421c23; color: #fca5a5; }
 #save-status.saving::before { content: ''; display: inline-block; width: 11px; height: 11px; margin-right: 8px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; vertical-align: -2px; animation: save-spin .7s linear infinite; }
 @keyframes save-spin { to { transform: rotate(360deg); } }
@@ -470,13 +472,13 @@ let state = {};             // full bridge snapshot (lights, groups, scenes, ...
 const NAV_SECTIONS = [
   { id: 'overview', label: 'Overview', views: [['overview', 'Overview']] },
   { id: 'devices', label: 'Devices', views: [['remotes', 'Remotes'], ['sensors', 'Sensors']] },
-  { id: 'automation', label: 'Automation', views: [['rules', 'Rules'], ['resourcelinks', 'Resourcelinks']] },
+  { id: 'automation', label: 'Automation', views: [['rules', 'Rules'], ['schedules', 'Schedules'], ['resourcelinks', 'Resourcelinks']] },
   { id: 'entertainment', label: 'Entertainment', views: [['entertainment', 'Entertainment']] },
   { id: 'maintenance', label: 'Maintenance', views: [['whitelist', 'Whitelist'], ['cleanup', 'Cleanup']] },
 ];
 const _lastSectionView = {};
 const CACHE_KEY = 'hue_config_state';
-const VALID_TABS = new Set(['overview', 'remotes', 'sensors', 'rules', 'resourcelinks', 'whitelist', 'entertainment', 'cleanup']);
+const VALID_TABS = new Set(['overview', 'remotes', 'sensors', 'rules', 'schedules', 'resourcelinks', 'whitelist', 'entertainment', 'cleanup']);
 let currentTab = (() => { const t = location.hash.slice(1); return VALID_TABS.has(t) ? t : 'overview'; })();
 
 // ─────────────────────────────────────────────────────────────
@@ -510,6 +512,7 @@ async function v1Put(path, body) { return api(`/api/v1/${path}`, { method: 'PUT'
 async function v1Post(path, body) { return (await api(`/api/v1/${path}`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) }))[0]; }
 async function v1Delete(path) { return api(`/api/v1/${path}`, { method: 'DELETE' }); }
 async function v2Get(path) { return api(`/api/v2/${path}`); }
+async function v2Put(path, body) { return api(`/api/v2/${path}`, { method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) }); }
 async function v2Post(path, body) { return api(`/api/v2/${path}`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) }); }
 async function v2Delete(path) { return api(`/api/v2/${path}`, { method: 'DELETE' }); }
 
@@ -603,12 +606,50 @@ function clearError() {
 
 // showToast: unified feedback strip for mutations. kind: 'saving' stays until
 // replaced; 'done', 'error', 'idle' auto-dismiss after `timeout` ms.
-function showToast(message, kind = 'done', timeout = 5000) {
+// `action` renders an inline button (e.g. Undo) that runs `fn` on click.
+function showToast(message, kind = 'done', timeout = 5000, action = null) {
   clearTimeout(_toastTimer);
   const el = document.getElementById('save-status');
-  el.textContent = message;
+  el.innerHTML = escapeHtml(message) +
+    (action ? ` <button class="btn sm" id="toast-action">${escapeHtml(action.label)}</button>` : '');
   el.className = `visible ${kind}`;
+  if (action) document.getElementById('toast-action').onclick = () => {
+    el.classList.remove('visible');
+    action.fn();
+  };
   if (kind !== 'saving') _toastTimer = setTimeout(() => el.classList.remove('visible'), timeout);
+}
+
+// Pending deletes: the resource leaves local state instantly; the bridge
+// DELETE fires after UNDO_MS unless the toast's Undo button cancels it.
+const UNDO_MS = 5000;
+const _pendingDeletes = new Map();
+
+function deleteWithUndo(type, id, label, path = `${type}/${id}`) {
+  const key = `${type}/${id}`;
+  const item = state[type]?.[id];
+  if (!item || _pendingDeletes.has(key)) return;
+  delete state[type][id];
+  commitState();
+  const timer = setTimeout(async () => {
+    _pendingDeletes.delete(key);
+    try { await v1Delete(path); }
+    catch (e) {
+      state[type][id] = item;
+      commitState();
+      showError(e);
+    }
+  }, UNDO_MS);
+  _pendingDeletes.set(key, timer);
+  showToast(`${label} deleted.`, 'done', UNDO_MS, {
+    label: 'Undo',
+    fn: () => {
+      clearTimeout(timer);
+      _pendingDeletes.delete(key);
+      state[type][id] = item;
+      commitState();
+    },
+  });
 }
 
 function fmtAge(ts) {
@@ -746,6 +787,7 @@ function updateHeader() {
         <div class="stat-item ${ruleClass}" tabindex="0" data-kb role="button" onclick="switchTab('rules')"><div class="num">${counts.rules}/${ruleLimit}</div><div class="label">Rules</div></div>
         <div class="stat-item" tabindex="0" data-kb role="button" onclick="switchTab('remotes')"><div class="num">${remotes.length}</div><div class="label">Remotes</div></div>
         <div class="stat-item" tabindex="0" data-kb role="button" onclick="switchTab('sensors')"><div class="num">${counts.sensors}</div><div class="label">Sensors</div></div>
+        <div class="stat-item" tabindex="0" data-kb role="button" onclick="switchTab('schedules')"><div class="num">${counts.schedules}</div><div class="label">Schedules</div></div>
         <div class="stat-item" tabindex="0" data-kb role="button" onclick="switchTab('entertainment')"><div class="num">${counts.entertainment}</div><div class="label">Ent. Areas</div></div>
       </div>
       <div class="section-row">
@@ -806,7 +848,7 @@ function renderTab() {
   const c = document.getElementById('content');
   const renderers = {
     overview: renderOverview, remotes: renderRemotes,
-    rules: renderRules,
+    rules: renderRules, schedules: renderSchedules,
     sensors: renderSensors, resourcelinks: renderResourcelinks,
     whitelist: renderWhitelist, entertainment: renderEntertainment,
     cleanup: renderCleanup,
@@ -1801,12 +1843,23 @@ function seqSave(existingId) {
   renderTab();
 }
 
-async function deleteSequencePrompt(id) {
+function deleteSequencePrompt(id) {
   const seq = getSequence(id);
   if (!seq) return;
-  if (!(await confirmDialog(`Delete sequence "${seq.name}"?`))) return;
-  deleteSequence(id);
+  const seqs = getSequences();
+  const idx = seqs.findIndex(s => s.id === id);
+  seqs.splice(idx, 1);
+  saveSequences(seqs);
   renderTab();
+  showToast(`Sequence "${seq.name}" deleted.`, 'done', UNDO_MS, {
+    label: 'Undo',
+    fn: () => {
+      const cur = getSequences();
+      cur.splice(Math.min(idx, cur.length), 0, seq);
+      saveSequences(cur);
+      renderTab();
+    },
+  });
 }
 
 let _seqEditIds = null;
@@ -2513,14 +2566,11 @@ async function doCreateGroup() {
   }
 }
 
-async function deleteGroup(id) {
+function deleteGroup(id) {
   const g = state.groups[id];
-  if (!(await confirmDialog(`Delete group "${g.name}" (id ${id})?`))) return;
-  await v1Delete(`groups/${id}`);
-  delete state.groups[id];
+  if (!g) return;
   if (String(_selectedRoom) === String(id)) _selectedRoom = null;
-  commitState();
-  showToast(`Deleted group "${g.name}".`, 'done');
+  deleteWithUndo('groups', id, `Group "${g.name}"`);
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -2614,13 +2664,10 @@ async function saveScene(gid) {
   commitState();
 }
 
-async function deleteScene(id) {
+function deleteScene(id) {
   const s = state.scenes[id];
-  if (!(await confirmDialog(`Delete scene "${s.name}" (id ${id})?`))) return;
-  await v1Delete(`scenes/${id}`);
-  delete state.scenes[id];
-  commitState();
-  showToast(`Deleted scene "${s.name}".`, 'done');
+  if (!s) return;
+  deleteWithUndo('scenes', id, `Scene "${s.name}"`);
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -4030,13 +4077,9 @@ async function toggleRule(id) {
   commitState();
 }
 
-async function deleteRule(id) {
+function deleteRule(id) {
   const name = state.rules[id]?.name;
-  if (!(await confirmDialog(`Delete rule ${id} (${name})?`))) return;
-  await v1Delete(`rules/${id}`);
-  delete state.rules[id];
-  commitState();
-  showToast(`Deleted rule ${id}.`, 'done');
+  deleteWithUndo('rules', id, `Rule ${id} (${name})`);
 }
 
 function addRule() {
@@ -4134,6 +4177,56 @@ function renderSensors() {
 }
 
 // ─────────────────────────────────────────────────────────────
+// Schedules.
+// Timed/recurring bridge commands — alarms, timers, wake-ups created by
+// apps. Each runs a command (usually a group or scene action) at localtime.
+// ─────────────────────────────────────────────────────────────
+function renderSchedules() {
+  const scheds = state.schedules || {};
+  const rows = Object.entries(scheds).map(([id, s]) => {
+    const cmd = s.command || {};
+    const cmdStr = `${cmd.method || ''} ${cmd.address || ''} ${cmd.body ? JSON.stringify(cmd.body) : ''}`.trim();
+    const when = s.localtime || s.time || '?';
+    return `<tr>
+      <td>${id}</td>
+      <td>${escapeHtml(s.name || '?')}</td>
+      <td class="muted">${escapeHtml(when)}</td>
+      <td class="mono muted" style="font-size:11px">${escapeHtml(cmdStr)}</td>
+      <td><span class="badge ${s.status === 'enabled' ? 'green' : 'red'}">${escapeHtml(s.status || '?')}</span></td>
+      <td class="muted">${s.autodelete ? 'yes' : ''}</td>
+      <td>
+        <button class="btn sm" onclick="toggleSchedule('${id}')">${s.status === 'enabled' ? 'Disable' : 'Enable'}</button>
+        <button class="btn sm danger" onclick="deleteSchedule('${id}')">Delete</button>
+      </td>
+    </tr>`;
+  }).join('');
+  return `
+    <div class="card">
+      <h2>Schedules (${Object.keys(scheds).length})</h2>
+      <p class="muted" style="margin-bottom:10px">Timed or recurring bridge commands created by apps and automations.</p>
+      <div class="table-scroll"><table>
+        <tr><th>ID</th><th>Name</th><th>When</th><th>Command</th><th>Status</th><th>Autodel</th><th>Actions</th></tr>
+        ${rows || '<tr><td colspan="7" class="muted">No schedules.</td></tr>'}
+      </table></div>
+    </div>
+  `;
+}
+
+async function toggleSchedule(id) {
+  const s = state.schedules[id];
+  const newStatus = s.status === 'enabled' ? 'disabled' : 'enabled';
+  await v1Put(`schedules/${id}`, { status: newStatus });
+  if (state.schedules?.[id]) state.schedules[id].status = newStatus;
+  commitState();
+}
+
+function deleteSchedule(id) {
+  const s = state.schedules[id];
+  if (!s) return;
+  deleteWithUndo('schedules', id, `Schedule "${s.name || id}"`);
+}
+
+// ─────────────────────────────────────────────────────────────
 // Resourcelinks.
 // Resourcelinks group hidden resources (scenes, sensors, rules) used by
 // Hue Labs formulas and third-party effects like Hue Essentials animations.
@@ -4169,10 +4262,7 @@ function renderResourcelinks() {
 async function deleteResourcelink(id) {
   const rl = state.resourcelinks[id];
   if (!(await confirmDialog(`Delete resourcelink "${rl.name}" (id ${id})?\nThis may orphan linked scenes/rules/sensors.`))) return;
-  await v1Delete(`resourcelinks/${id}`);
-  delete state.resourcelinks[id];
-  commitState();
-  showToast(`Deleted resourcelink "${rl.name}".`, 'done');
+  deleteWithUndo('resourcelinks', id, `Resourcelink "${rl.name}"`);
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -4207,7 +4297,7 @@ function renderWhitelist() {
 
 async function deleteWhitelist(token) {
   const info = state.whitelist[token];
-  if (!(await confirmDialog(`Delete whitelist entry "${info.name}"?\nThis will revoke the app's access to the bridge.`))) return;
+  if (!(await confirmDialog(`Delete whitelist entry "${info.name}"?\nThis will revoke the app's access to the bridge.\n(Undo does not apply — some tokens need the bridge owner to delete.)`))) return;
   try {
     await v1Delete(`config/whitelist/${token}`);
   } catch (e) {
@@ -4243,12 +4333,39 @@ function renderEntertainment() {
       return `<tr><td>${ch.channel_id}</td><td class="mono">${posStr}</td><td class="muted mono">${members}</td></tr>`;
     }).join('');
     return `<div class="card">
-      <h2>${ec.metadata?.name || ec.name || '?'} ${statusBadge}</h2>
+      <h2>${ec.metadata?.name || ec.name || '?'} ${statusBadge}
+        <span class="actions">
+          <button class="btn sm ${status === 'active' ? '' : 'primary'}" onclick="setEntertainment('${ec.id}', ${status !== 'active'})">${status === 'active' ? 'Stop' : 'Start'}</button>
+          <button class="btn sm danger" onclick="deleteEntertainment('${ec.id}')">Delete</button>
+        </span></h2>
       <div class="muted" style="margin-bottom:8px">ID: ${ec.id} | Type: ${ec.configuration_type} | ${channels.length} channels</div>
       <table><tr><th>Channel</th><th>Position (x,y,z)</th><th>Members</th></tr>${channelList}</table>
     </div>`;
   }).join('');
   return create + cards;
+}
+
+async function setEntertainment(id, start) {
+  const ec = (state.entertainment_configurations || []).find(e => e.id === id);
+  showToast(`${start ? 'Starting' : 'Stopping'} "${ec?.metadata?.name || id}"...`, 'saving');
+  try {
+    await v2Put(`entertainment_configuration/${id}`, { action: start ? 'start' : 'stop' });
+    if (ec) ec.status = start ? 'active' : 'inactive';
+    commitState();
+    showToast(`${ec?.metadata?.name || id} ${start ? 'streaming' : 'stopped'}.`, 'done');
+  } catch (e) {
+    showError(e);
+    showToast(`Failed to ${start ? 'start' : 'stop'} entertainment area.`, 'error');
+  }
+}
+
+async function deleteEntertainment(id) {
+  const ec = (state.entertainment_configurations || []).find(e => e.id === id);
+  if (!(await confirmDialog(`Delete entertainment area "${ec?.metadata?.name || id}"?`))) return;
+  await v2Delete(`entertainment_configuration/${id}`);
+  state.entertainment_configurations = (state.entertainment_configurations || []).filter(e => e.id !== id);
+  commitState();
+  showToast(`Deleted entertainment area "${ec?.metadata?.name || id}".`, 'done');
 }
 
 let _entertainmentLights = [];
@@ -4427,25 +4544,16 @@ function renderCleanup() {
   </div>`;
 }
 
-async function deleteOrphanScene(id) {
-  if (!(await confirmDialog(`Delete orphan scene ${id}?`))) return;
-  await v1Delete(`scenes/${id}`);
-  delete state.scenes[id];
-  commitState();
+function deleteOrphanScene(id) {
+  deleteWithUndo('scenes', id, `Orphan scene ${id}`);
 }
 
-async function deleteOrphanRule(id) {
-  if (!(await confirmDialog(`Delete orphan rule ${id}?`))) return;
-  await v1Delete(`rules/${id}`);
-  delete state.rules[id];
-  commitState();
+function deleteOrphanRule(id) {
+  deleteWithUndo('rules', id, `Orphan rule ${id}`);
 }
 
-async function deleteOrphanSensor(id) {
-  if (!(await confirmDialog(`Delete orphan sensor ${id}?`))) return;
-  await v1Delete(`sensors/${id}`);
-  delete state.sensors[id];
-  commitState();
+function deleteOrphanSensor(id) {
+  deleteWithUndo('sensors', id, `Orphan sensor ${id}`);
 }
 
 async function deleteAllOrphans() {
