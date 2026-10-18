@@ -301,7 +301,13 @@ async def config_info() -> Any:
 # ─────────────────────────────────────────────────────────────
 @app.get("/", response_class=HTMLResponse)
 async def index() -> str:
-    return (STATIC_DIR / "index.html").read_text()
+    # Stamp asset links with file mtimes so browsers don't serve stale
+    # cached copies after the frontend files change on disk.
+    html = (STATIC_DIR / "index.html").read_text()
+    css_v = int((STATIC_DIR / "style.css").stat().st_mtime)
+    js_v = int((STATIC_DIR / "app.js").stat().st_mtime)
+    return html.replace("/static/style.css", f"/static/style.css?v={css_v}") \
+               .replace("/static/app.js", f"/static/app.js?v={js_v}")
 
 
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
