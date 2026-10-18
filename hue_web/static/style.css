@@ -362,7 +362,7 @@ input[type=range] { padding: 0; border: none; background: none; }
 .sequence-step { border: 1px solid var(--border); padding: 4px; cursor: grab; }
 /* Remote accordion (horizontal strip across the top of the overview) */
 
-.remote-accordion { display: flex; gap: 8px; overflow-x: auto; padding-top: 6px; align-items: flex-start; transform: scaleY(-1); }
+.remote-accordion { display: flex; gap: 8px; overflow-x: auto; padding-top: 6px; align-items: flex-end; transform: scaleY(-1); }
 .remote-accordion > * { transform: scaleY(-1); }
 .remote-accordion-item { flex: 0 0 300px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
 .remote-accordion-item.expanded { flex-basis: min(420px, 92vw); }
