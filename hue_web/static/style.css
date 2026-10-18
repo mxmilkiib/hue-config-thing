@@ -338,7 +338,7 @@ input[type=range] { padding: 0; border: none; background: none; }
 .anim-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px; }
 
 /* Scenes left, animations right, balanced */
-.scenes-anims { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 8px; align-items: start; }
+.scenes-anims { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 14px; margin-top: 8px; align-items: start; }
 .scenes-anims .col-label { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-dim); margin-bottom: 6px; }
 @media (max-width: 900px) { .scenes-anims { grid-template-columns: 1fr; } }
 
