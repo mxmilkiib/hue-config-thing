@@ -3451,13 +3451,6 @@ function inlineBtnCfgHtml(sensorId, btnNum) {
     </div>
     <div class="mode-desc" id="cfg-mode-desc"></div>
 
-    <div id="cfg-toggle-section">
-      <div class="form-row"><label>Group / Room</label>
-        <div class="group-radio" role="radiogroup">${groupRadio('cfg-toggle-group')}</div>
-        <input type="hidden" id="cfg-toggle-group" value="${prevGroup}">
-      </div>
-    </div>
-
     <div id="cfg-scene-section" style="display:none">
       <div class="form-row"><label>Scene to Recall</label>
         <div id="cfg-scene-picker">${cfgScenePickerHtml('scene')}</div>
@@ -3465,10 +3458,6 @@ function inlineBtnCfgHtml(sensorId, btnNum) {
     </div>
 
     <div id="cfg-cycle-section" style="display:none">
-      <div class="form-row"><label>Group / Room (for scene recall)</label>
-        <div class="group-radio" role="radiogroup">${groupRadio('cfg-cycle-group')}</div>
-        <input type="hidden" id="cfg-cycle-group" value="${prevGroup}">
-      </div>
       <div class="form-row"><label>Scene Cycle Order</label>
         <div class="cycle-list" id="cfg-cycle-list">${cycleListHtml || '<p class="muted">No scenes added yet.</p>'}</div>
         <div class="muted" style="font-size:9px;margin:4px 0 2px">Click a scene to add it:</div>
@@ -3477,7 +3466,15 @@ function inlineBtnCfgHtml(sensorId, btnNum) {
     </div>
 
     <div class="dlg-error" id="cfg-error"></div>
-    <div class="btn-actions" style="justify-content:flex-end;margin-top:6px">
+    <div class="btn-actions" style="justify-content:flex-end;margin-top:6px;align-items:center">
+      <div class="cfg-actions-group" id="cfg-toggle-section" style="display:none">
+        <div class="group-radio" role="radiogroup">${groupRadio('cfg-toggle-group')}</div>
+        <input type="hidden" id="cfg-toggle-group" value="${prevGroup}">
+      </div>
+      <div class="cfg-actions-group" id="cfg-cycle-group-row" style="display:none">
+        <div class="group-radio" role="radiogroup">${groupRadio('cfg-cycle-group')}</div>
+        <input type="hidden" id="cfg-cycle-group" value="${prevGroup}">
+      </div>
       <button class="btn sm" onclick="closeInlineBtnCfg()">Cancel</button>
       <button class="btn sm primary" onclick="saveButtonConfig('${sensorId}', ${btnNum})">Save</button>
     </div>
@@ -3546,9 +3543,10 @@ function cfgDlgSetGroup(field, gid) {
 
 function onCfgModeChange() {
   const mode = document.getElementById('cfg-mode').value;
-  document.getElementById('cfg-toggle-section').style.display = mode === 'toggle' ? '' : 'none';
+  document.getElementById('cfg-toggle-section').style.display = mode === 'toggle' ? 'flex' : 'none';
   document.getElementById('cfg-scene-section').style.display = mode === 'scene' ? '' : 'none';
   document.getElementById('cfg-cycle-section').style.display = mode === 'cycle' ? '' : 'none';
+  document.getElementById('cfg-cycle-group-row').style.display = mode === 'cycle' ? 'flex' : 'none';
   const descs = {
     toggle: 'Short press toggles the selected group on or off. Uses two rules that check the group\'s all_on state.',
     scene: 'Short press recalls a single scene on its original group.',

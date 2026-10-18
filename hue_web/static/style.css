@@ -270,6 +270,7 @@ input[type=range] { padding: 0; border: none; background: none; }
 .mode-radio { display: flex; gap: 4px; }
 .group-radio { display: flex; flex-wrap: wrap; gap: 4px; }
 .group-radio .mode-opt { flex: 0 0 auto; }
+.cfg-actions-group { margin-right: auto; min-width: 0; }
 .mode-opt { flex: 1; padding: 3px 6px; font-size: 10px; background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); color: var(--text-dim); cursor: pointer; }
 .mode-opt:hover { color: var(--text); border-color: var(--accent); }
 .mode-opt.selected { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
