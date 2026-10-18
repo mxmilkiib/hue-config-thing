@@ -707,8 +707,8 @@ function renderSequenceShelf() {
     <span>${escapeHtml(seq.name)}</span><span class="muted">${seq.sceneIds.length} steps</span>
   </button>`).join('');
   return `<div class="sequence-shelf">
-    <div class="sequence-shelf-header"><strong>Sequences</strong><span class="muted">Ordered lists of scenes - drag one onto a switch button below and each press steps to the next scene (cycle mode)</span><span style="margin-left:auto"></span><button class="btn sm" onclick="expandAllRemotes(true)">Expand all</button><button class="btn sm" onclick="expandAllRemotes(false)">Collapse all</button><button class="btn sm" onclick="editSequence(null)">+ Sequence</button></div>
-    <div class="sequence-strip" data-sequence-strip>${chips || '<span class="muted">No sequences yet - drag a scene here to start one</span>'}</div>
+    <div class="sequence-shelf-header">${chips ? '' : '<span class="muted">No sequences yet - drag a scene here to start one</span>'}<strong>Sequences</strong><span style="margin-left:auto"></span><button class="btn sm" onclick="expandAllRemotes(true)">Expand all</button><button class="btn sm" onclick="expandAllRemotes(false)">Collapse all</button><button class="btn sm" onclick="editSequence(null)">+ Sequence</button></div>
+    <div class="sequence-strip" data-sequence-strip>${chips}</div>
   </div>`;
 }
 
