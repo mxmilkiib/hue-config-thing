@@ -25,9 +25,7 @@ body { background: var(--bg); color: var(--text); font: 13px/1.4 -apple-system, 
 #header-body .section-row > .section { min-width: 220px; }
 #header-body details { margin-top: 8px; }
 #header-body summary { cursor: pointer; color: var(--text-dim); font-size: 11px; }
-.health-strip { display: flex; flex-wrap: wrap; gap: 6px; }
-.health-strip .warn { color: var(--warn); }
-.health-strip .danger { color: #f87171; }
+.btn.warn { color: var(--warn); }
 #header-bar nav { display: flex; align-items: center; overflow-x: auto; }
 #nav { border-left: 1px solid var(--border); padding-left: 8px; margin-left: 4px; }
 #subnav { border-left: 1px solid var(--border); padding-left: 8px; }

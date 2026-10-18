@@ -379,8 +379,6 @@ function updateHeader() {
       <button class="btn sm" onclick="exportState()">Export</button>
       <button class="btn sm" onclick="allOff()">All Off</button>
       <button class="btn sm" onclick="allOn()">All On</button>
-    </div>
-    <div class="health-strip">
       <button class="btn sm ${ruleClass}" onclick="switchTab('rules')">Rules ${ruleCount}/${ruleLimit}</button>
       <button class="btn sm ${lowBattery ? 'warn' : ''}" onclick="switchTab('sensors')">Low battery ${lowBattery}</button>
       <button class="btn sm ${unreachable ? 'danger' : ''}" onclick="switchTab('sensors')">Unreachable ${unreachable}</button>
