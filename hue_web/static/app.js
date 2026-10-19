@@ -1081,7 +1081,7 @@ function renderRoomSelector() {
     return `<button type="button" class="room-pick${selected ? ' selected' : ''}" data-room-id="${gid}" aria-pressed="${selected}" onclick="selectRoom('${gid}')">
       <span class="room-pick-name">${escapeHtml(g.name)}</span>
       <span class="room-pick-side">
-        <span class="room-pick-power${onCount ? ' on' : ''}" role="button" tabindex="0" data-kb title="${onCount ? 'Turn room off' : 'Turn room on'}" onclick="event.stopPropagation();setGroup('${gid}',{on:${onCount === 0}})">&#x23FB;</span>
+        <span class="room-pick-power${onCount ? ' on' : ''}" role="button" tabindex="0" data-kb title="${onCount ? 'Turn room off' : 'Turn room on'}" onclick="event.stopPropagation();setGroup('${gid}',{on:${onCount === 0}})"><svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6 1.5v4"/><path d="M3.2 3.2a4.2 4.2 0 1 0 5.6 0"/></svg></span>
         <span class="room-pick-count">${onCount}/${lights.length} ${g.type === 'Entertainment' ? 'area' : 'room'}</span>
         <span class="room-pick-dots" role="img" aria-label="${onCount} of ${lights.length} lights on">${dots}</span>
       </span>
