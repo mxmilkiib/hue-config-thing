@@ -2434,8 +2434,8 @@ function deleteScene(id) {
 // ─────────────────────────────────────────────────────────────
 // Remotes / Button configuration.
 // Remotes (ZLLSwitch, ZGPSwitch, CLIPSwitch sensors) are rendered as grouped
-// holons. Each button is a card showing its events (initial_press, repeat,
-// short_release, long_release, long_press) with associated rules and action
+// holons. Each button is a card showing its events (press down, hold repeat,
+// release (short), release (hold), hold) with associated rules and action
 // descriptions visible inline. Rules are matched by checking conditions that
 // reference the sensor's buttonevent address.
 //
@@ -2443,8 +2443,8 @@ function deleteScene(id) {
 // thousands digit is the button number (e.g. 1002 = button 1, short_release).
 // ─────────────────────────────────────────────────────────────
 const BUTTON_NAMES = { 1: 'On/Off', 2: 'Dim Up', 3: 'Dim Down', 4: 'Hue/Color' };
-const EVENT_NAMES = { 0: 'initial_press', 1: 'repeat', 2: 'short_release', 3: 'long_release', 4: 'long_press' };
-const EVENT_SHORT = { 0: 'press', 1: 'rep', 2: 'rel', 3: 'long-rel', 4: 'hold' };
+const EVENT_NAMES = { 0: 'press down', 1: 'hold repeat', 2: 'release', 3: 'release after hold', 4: 'hold' };
+const EVENT_SHORT = { 0: 'down', 1: 'rep', 2: 'rel', 3: 'hold-rel', 4: 'hold' };
 const evCodeFor = (btn, type) => btn * 1000 + type;
 const btnOfEvCode = code => Math.floor(code / 1000);
 const evTypeOf = code => code % 10;
