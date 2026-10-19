@@ -3459,7 +3459,7 @@ function configSummaryHtml(cfg) {
 
 let _cfgDlg = null; // { sensorId, btnNum, eventCode, mode, sceneId }
 const CFG_MODE_DESCS = {
-  toggle: 'Short press toggles the selected group on or off. Uses two rules that check the group\'s all_on state.',
+  toggle: 'Short press toggles the selected group on or off.\nUses two rules that check the group\'s all_on state.',
   scene: 'Short press recalls a single scene on its original group.',
   cycle: 'Each press cycles to the next scene in the list. Uses a CLIPGenericStatus counter sensor to track position. After the last scene, it wraps back to the first.',
 };
