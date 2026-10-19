@@ -609,16 +609,31 @@ function initDragDrop() {
     });
   });
   document.querySelectorAll('[data-scene-grid]').forEach(grid => {
-    grid.addEventListener('dragover', e => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; });
+    const clearHints = () => grid.querySelectorAll('.drop-before, .drop-after')
+      .forEach(t => t.classList.remove('drop-before', 'drop-after'));
+    grid.addEventListener('dragover', e => {
+      if (_dragData?.type !== 'scene') return;
+      e.preventDefault(); e.dataTransfer.dropEffect = 'move';
+      clearHints();
+      const target = e.target.closest('.scene-card[data-scene-id]');
+      if (!target || target.dataset.sceneId === _dragData.id) return;
+      const r = target.getBoundingClientRect();
+      target.classList.add(e.clientX < r.left + r.width / 2 ? 'drop-before' : 'drop-after');
+    });
+    grid.addEventListener('dragleave', e => { if (!grid.contains(e.relatedTarget)) clearHints(); });
     grid.addEventListener('drop', e => {
       e.preventDefault();
       if (!_dragData || _dragData.type !== 'scene') return;
       const target = e.target.closest('.scene-card');
       const ids = Array.from(grid.querySelectorAll('.scene-card[data-scene-id]')).map(c => c.dataset.sceneId);
       const fromIdx = ids.indexOf(_dragData.id);
-      let toIdx = target ? ids.indexOf(target.dataset.sceneId) : ids.length - 1;
-      if (fromIdx === -1 || fromIdx === toIdx) return;
-      ids.splice(toIdx, 0, ids.splice(fromIdx, 1)[0]);
+      if (fromIdx === -1) return;
+      ids.splice(fromIdx, 1);
+      let toIdx = target ? ids.indexOf(target.dataset.sceneId)
+        + (target.classList.contains('drop-after') ? 1 : 0) : ids.length;
+      if (toIdx === -1 || toIdx > ids.length) toIdx = ids.length;
+      if (fromIdx === toIdx) return;
+      ids.splice(toIdx, 0, _dragData.id);
       saveSceneOrder(ids);
       if (_dragData.id.startsWith('_seq_')) {
         const sequences = new Map(getSequences().map(seq => [seq.id, seq]));

@@ -171,7 +171,7 @@ input[type=range] { padding: 0; border: none; background: none; }
 .holon-header label { font-size: 10px; color: var(--text-dim); white-space: nowrap; }
 .holon-header input[type=range] { flex: 1; min-width: 60px; }
 .holon-header .bri-val { font-size: 11px; font-weight: 600; min-width: 36px; text-align: right; }
-.scene-card { background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); padding: 3px 6px 5px; cursor: pointer; transition: border-color 0.15s, background 0.15s; display: flex; flex-direction: column; gap: 3px; }
+.scene-card { position: relative; background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); padding: 3px 6px 5px; cursor: pointer; transition: border-color 0.15s, background 0.15s; display: flex; flex-direction: column; gap: 3px; }
 .scene-card:hover { border-color: var(--accent); background: var(--border); }
 .scene-card.selected { border-color: var(--accent); background: var(--border); box-shadow: 0 0 0 1px var(--accent); }
 .draggable { cursor: grab; }
@@ -203,6 +203,9 @@ input[type=range] { padding: 0; border: none; background: none; }
 .scene-card .kind-he-anim .separator { background: #f6b26b; }
 .scene-card .kind-custom .separator { background: #93c47d; }
 .scene-card .kind-sequence .separator { background: #b4a7d6; }
+.scene-card.drop-before::before, .scene-card.drop-after::after { content: ''; position: absolute; top: 4px; bottom: 4px; width: 2px; background: var(--accent); border-radius: 1px; }
+.scene-card.drop-before::before { left: -4px; }
+.scene-card.drop-after::after { right: -4px; }
 
 /* Remote mini */
 .remote-mini { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--border); }
