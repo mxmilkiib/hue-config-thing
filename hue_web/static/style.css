@@ -265,9 +265,16 @@ input[type=range] { padding: 0; border: none; background: none; }
 .btn-cell .event-toggle.open::before { content: '\25BC '; font-size: 8px; }
 .btn-cell .event-detail { display: none; }
 .btn-cell .event-detail.open { display: block; }
-/* Non-modal popup anchored under the button cell; overlays the card
-   instead of growing it. The accordion item must not clip it. */
-.btn-cfg-inline { position: absolute; top: calc(100% - 1px); left: -1px; right: -1px; z-index: 30; border: 1px solid var(--accent); border-radius: var(--radius); padding: 6px; background: var(--bg); box-shadow: 0 8px 24px rgba(0,0,0,0.55); max-height: 340px; overflow-y: auto; }
+/* In the Remotes tab the editor stays a non-modal popup anchored under
+   the button cell; overlays the cell instead of growing it. */
+.btn-cell .btn-cfg-inline { position: absolute; top: calc(100% - 1px); left: -1px; right: -1px; z-index: 30; border: 1px solid var(--accent); border-radius: var(--radius); padding: 6px; background: var(--bg); box-shadow: 0 8px 24px rgba(0,0,0,0.55); max-height: 340px; overflow-y: auto; }
+/* In the remote card the editor is a static pane below the button grid,
+   always visible - clicking an event row loads it here. */
+.remote-cfg-pane { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 6px; }
+.remote-cfg-pane .btn-cfg-inline { border: none; padding: 0; }
+.remote-cfg-pane .btn-cfg-inline .scene-picker { max-height: 160px; }
+.btn-cell .event-row { cursor: pointer; }
+.btn-cell .event-row.ev-selected { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
 .btn-cfg-inline .form-row { margin-bottom: 6px; }
 .btn-cfg-inline .scene-picker { max-height: 120px; }
 .btn-cfg-inline .mode-desc { font-size: 9px; }

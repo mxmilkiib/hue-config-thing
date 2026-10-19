@@ -2601,6 +2601,21 @@ function remoteCardHtml(id, s) {
       (battery > 50 ? '<span class="badge green">' : battery > 15 ? '<span class="badge amber">' : '<span class="badge red">') + `${battery}%</span>` : '';
     const rules = getRemoteRules(id);
     const scenes = state.scenes || {};
+
+    // The config pane is always visible, editing whichever event row is
+    // selected. Default to the first configured event, else button 1's
+    // primary event.
+    if (!_inlineBtnCfg || String(_inlineBtnCfg.sensorId) !== String(id)) {
+      let sel = null;
+      for (let i = 0; i < inputs.length && !sel; i++) {
+        for (const et of [0, 1, 2, 3, 4]) {
+          if (getButtonConfig(id, i + 1, evCodeFor(i + 1, et))) { sel = [i + 1, evCodeFor(i + 1, et)]; break; }
+        }
+      }
+      initBtnCfg(id, sel ? sel[0] : 1, sel ? sel[1] : null);
+    }
+    const selEvFor = btnNum => (_inlineBtnCfg && String(_inlineBtnCfg.sensorId) === String(id)
+      && _inlineBtnCfg.btnNum === btnNum) ? _inlineBtnCfg.eventCode : null;
     const buttons = inputs.map((input, i) => {
         const btnNum = i + 1;
         const btnName = BUTTON_NAMES[btnNum] || `Button ${btnNum}`;
@@ -2619,30 +2634,30 @@ function remoteCardHtml(id, s) {
         const eventRows = [];
         const ALL_EVENT_TYPES = [0, 1, 2, 3, 4]; // initial_press, repeat, short_release, long_release, long_press
         const evCfgMap = {}; // per-event-type local configs, collected in the else branch below
-        // Per-press-type Set button: toggles the inline editor for that
-        // event, so mode/repeat editing doesn't depend on discovering
-        // drag-and-drop. "+ Repeat" rows preselect cycle mode.
-        const setBtn = (evCode, label = 'Set', forceMode = null) => {
-          const open = _inlineBtnCfg && String(_inlineBtnCfg.sensorId) === String(id)
-            && _inlineBtnCfg.btnNum === btnNum && _inlineBtnCfg.eventCode === evCode;
-          return `<button class="btn sm${open ? ' primary' : ''}" style="margin-left:auto" onclick="event.stopPropagation();toggleInlineBtnCfg('${id}', ${btnNum}, ${evCode}, ${forceMode ? `'${forceMode}'` : 'null'})">${open ? 'Done' : label}</button>`;
-        };
+        // Event rows are themselves the selector: click a row to load
+        // that event into the always-on config pane. evSel marks the
+        // currently edited row.
+        const selEv = selEvFor(btnNum);
+        const evSel = (evCode, hasAction = false) =>
+          `class="event-row btn-drop-zone${hasAction ? ' has-action' : ''}${evCode === selEv ? ' ev-selected' : ''}"`;
+        const evClick = (evCode, forceMode = null) =>
+          `onclick="selectBtnEvent('${id}', ${btnNum}, ${evCode}${forceMode ? `, '${forceMode}'` : ''})"`;
 
         if (cfg?.mode === 'cycle' && cfg.sceneIds?.length) {
           // Local cycle config: show each press count with its scene inline
+          const cycleEvCode = cfg.eventCode || evCodeFor(btnNum, SHORT_RELEASE);
           cfg.sceneIds.forEach((sid, idx) => {
             const mc = miniSceneCard(sid);
-            eventRows.push(`<div class="event-row btn-drop-zone has-action" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${cfg.eventCode || (evCodeFor(btnNum, SHORT_RELEASE))}" data-cycle-idx="${idx}">
+            eventRows.push(`<div ${evSel(cycleEvCode, true)} ${evClick(cycleEvCode, 'cycle')} data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${cycleEvCode}" data-cycle-idx="${idx}">
               <span class="dot on"></span>
               <span class="ev-label">${idx + 1}x</span>
               ${mc || `<span class="pill">${scenes[sid]?.name || sid}</span>`}
             </div>`);
           });
-          eventRows.push(`<div class="event-row btn-drop-zone" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${cfg.eventCode || (evCodeFor(btnNum, SHORT_RELEASE))}" data-cycle-idx="${cfg.sceneIds.length}">
+          eventRows.push(`<div ${evSel(cycleEvCode)} ${evClick(cycleEvCode, 'cycle')} data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${cycleEvCode}" data-cycle-idx="${cfg.sceneIds.length}">
             <span class="dot off"></span>
             <span class="ev-label muted">${cfg.sceneIds.length + 1}x press</span>
             <span class="drop-hint" style="padding:0">Drag scene here</span>
-            ${setBtn(cfg.eventCode || evCodeFor(btnNum, SHORT_RELEASE), '+ Repeat', 'cycle')}
           </div>`);
         } else {
           // Show each native event with its detected behavior
@@ -2698,53 +2713,48 @@ function remoteCardHtml(id, s) {
             if (behavior?.type === 'cycle') {
               behavior.sceneIds.forEach((sid, idx) => {
                 const mc = miniSceneCard(sid);
-                eventRows.push(`<div class="event-row btn-drop-zone has-action" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}" data-cycle-idx="${idx}">
+                eventRows.push(`<div ${evSel(evCode, true)} ${evClick(evCode, 'cycle')} data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}" data-cycle-idx="${idx}">
                   <span class="dot on"></span>
                   <span class="ev-label">${evLabel} &middot; ${idx + 1}x</span>
                   ${mc || `<span class="pill">${scenes[sid]?.name || sid}</span>`}
                 </div>`);
               });
-              eventRows.push(`<div class="event-row btn-drop-zone" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}" data-cycle-idx="${behavior.sceneIds.length}">
+              eventRows.push(`<div ${evSel(evCode)} ${evClick(evCode, 'cycle')} data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}" data-cycle-idx="${behavior.sceneIds.length}">
                 <span class="dot off"></span>
                 <span class="ev-label muted">${evLabel} &middot; ${behavior.sceneIds.length + 1}x</span>
                 <span class="drop-hint" style="padding:0">Drag scene here</span>
-                ${setBtn(evCode, '+ Repeat', 'cycle')}
               </div>`);
             } else if (behavior?.type === 'scene') {
               const mc = miniSceneCard(behavior.sceneId);
-              eventRows.push(`<div class="event-row btn-drop-zone has-action" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}" data-cycle-idx="1">
+              eventRows.push(`<div ${evSel(evCode, true)} ${evClick(evCode)} data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}" data-cycle-idx="1">
                 <span class="dot on"></span>
                 <span class="ev-label">${evLabel}</span>
                 ${mc || `<span class="pill">${scenes[behavior.sceneId]?.name || behavior.sceneId}</span>`}
                 <span class="drop-hint" style="padding:0">Drag to cycle</span>
-                ${setBtn(evCode)}
               </div>`);
             } else if (behavior?.type === 'toggle') {
               const gnames = behavior.groupIds.map(gid => state.groups?.[gid]?.name || gid);
-              eventRows.push(`<div class="event-row btn-drop-zone has-action" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}">
+              eventRows.push(`<div ${evSel(evCode, true)} ${evClick(evCode)} data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}">
                 <span class="dot on"></span>
                 <span class="ev-label">${evLabel}</span>
                 <span class="ev-swatch empty"></span>
                 <span class="pill">toggle ${gnames.join(', ')}</span>
-                ${setBtn(evCode)}
               </div>`);
             } else if (cfg?.mode === 'scene' && evType === SHORT_RELEASE) {
               const mc = miniSceneCard(cfg.sceneId);
-              eventRows.push(`<div class="event-row btn-drop-zone has-action" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}" data-cycle-idx="1">
+              eventRows.push(`<div ${evSel(evCode, true)} ${evClick(evCode)} data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}" data-cycle-idx="1">
                 <span class="dot on"></span>
                 <span class="ev-label">${evLabel}</span>
                 ${mc || `<span class="pill">${state.scenes?.[cfg.sceneId]?.name || cfg.sceneId}</span>`}
                 <span class="drop-hint" style="padding:0">Drag to cycle</span>
-                ${setBtn(evCode)}
               </div>`);
             } else if (cfg?.mode === 'toggle' && evType === SHORT_RELEASE) {
               const gname = state.groups?.[cfg.groupId]?.name || cfg.groupId;
-              eventRows.push(`<div class="event-row btn-drop-zone has-action" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}">
+              eventRows.push(`<div ${evSel(evCode, true)} ${evClick(evCode)} data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}">
                 <span class="dot on"></span>
                 <span class="ev-label">${evLabel}</span>
                 <span class="ev-swatch empty"></span>
                 <span class="pill">toggle ${gname}</span>
-                ${setBtn(evCode)}
               </div>`);
             } else if (hasRules) {
               const ruleSceneIds = evRules.map(r => r.actions?.find(a => a.body?.scene)?.body?.scene).filter(Boolean);
@@ -2752,38 +2762,34 @@ function remoteCardHtml(id, s) {
               const acts = evRules.map(r => describeAction(r.actions?.[0] || {}, state.groups||{}, state.lights||{}, state.sensors||{}, state.scenes||{})).join('; ');
               if (uniqueSceneIds.length === 1) {
                 const mc = miniSceneCard(uniqueSceneIds[0]);
-                eventRows.push(`<div class="event-row btn-drop-zone has-action" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}" data-cycle-idx="1">
+                eventRows.push(`<div ${evSel(evCode, true)} ${evClick(evCode)} data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}" data-cycle-idx="1">
                   <span class="dot on"></span>
                   <span class="ev-label">${evLabel}</span>
                   ${mc || `<span class="pill">${scenes[uniqueSceneIds[0]]?.name || uniqueSceneIds[0]}</span>`}
                   <span class="drop-hint" style="padding:0">Drag to cycle</span>
-                  ${setBtn(evCode)}
                 </div>`);
               } else if (uniqueSceneIds.length > 1) {
                 const swatches = uniqueSceneIds.map(sid => miniSceneCard(sid)).join('');
-                eventRows.push(`<div class="event-row btn-drop-zone has-action" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}">
+                eventRows.push(`<div ${evSel(evCode, true)} ${evClick(evCode)} data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}">
                   <span class="dot on"></span>
                   <span class="ev-label">${evLabel}</span>
                   <span class="ev-swatch-row">${swatches}</span>
                   <span class="drop-hint" style="padding:0">Drag to cycle</span>
-                  ${setBtn(evCode)}
                 </div>`);
               } else {
-                eventRows.push(`<div class="event-row btn-drop-zone has-action" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}">
+                eventRows.push(`<div ${evSel(evCode, true)} ${evClick(evCode)} data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}">
                   <span class="dot on"></span>
                   <span class="ev-label">${evLabel}</span>
                   <span class="ev-swatch empty"></span>
                   <span class="pill" title="${escapeHtml(acts)}">${evRules.length} rules</span>
-                  ${setBtn(evCode)}
                 </div>`);
               }
             } else {
-              eventRows.push(`<div class="event-row btn-drop-zone" data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}">
+              eventRows.push(`<div ${evSel(evCode)} ${evClick(evCode)} data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}">
                 <span class="dot off"></span>
                 <span class="ev-label muted">${evLabel}</span>
                 <span class="ev-swatch empty"></span>
                 <span class="drop-hint" style="padding:0">Drag scene here</span>
-                ${setBtn(evCode)}
               </div>`);
             }
           });
@@ -2799,12 +2805,15 @@ function remoteCardHtml(id, s) {
               return `<span class="btn-cfg-badge" title="${EVENT_NAMES[c.et]} - on-bridge rules">${EVENT_SHORT[c.et]}·${lbl}<span class="cfg-clear" tabindex="0" data-kb role="button" onclick="event.stopPropagation();clearButtonConfig('${id}', ${btnNum}, ${c.code})" title="Clear">&times;</span></span>`;
             }).join('')}
             ${!hasAnyCfg && eventRows.length === 0 ? '<span class="btn-drop-hint">drag scene here</span>' : ''}
-            <span class="btn-actions"><button class="btn sm" onclick="toggleInlineBtnCfg('${id}', ${btnNum})">Config</button>${cfg ? `<button class="btn sm danger" onclick="clearButtonConfig('${id}', ${btnNum})">Clear</button>` : ''}</span>
+            ${cfg ? `<span class="btn-actions"><button class="btn sm danger" onclick="clearButtonConfig('${id}', ${btnNum})">Clear</button></span>` : ''}
           </div>
           <div class="btn-events">${eventRows.join('')}</div>
-          ${(_inlineBtnCfg && String(_inlineBtnCfg.sensorId) === String(id) && _inlineBtnCfg.btnNum === btnNum) ? inlineBtnCfgHtml(id, btnNum) : ''}
         </div>`;
       }).join('');
+
+    const cfgPane = _inlineBtnCfg && String(_inlineBtnCfg.sensorId) === String(id)
+      ? `<div class="remote-cfg-pane">${inlineBtnCfgHtml(id, _inlineBtnCfg.btnNum, true)}</div>`
+      : '';
 
     return `<div class="holon remote-accordion-item expanded" id="remote-${id}">
       <div class="holon-header">
@@ -2815,6 +2824,7 @@ function remoteCardHtml(id, s) {
       </div>
       <div class="holon-body">
         <div class="remote-grid">${buttons}</div>
+        ${cfgPane}
       </div>
     </div>`;
 }
@@ -3392,14 +3402,20 @@ function configSummaryHtml(cfg) {
 }
 
 let _cfgDlg = null; // { sensorId, btnNum, eventCode, mode, sceneId }
-// _inlineBtnCfg: which button cell is showing the inline editor. Only one
-// can be open at a time, which keeps the cfg-* element IDs unique.
+const CFG_MODE_DESCS = {
+  toggle: 'Short press toggles the selected group on or off. Uses two rules that check the group\'s all_on state.',
+  scene: 'Short press recalls a single scene on its original group.',
+  cycle: 'Each press cycles to the next scene in the list. Uses a CLIPGenericStatus counter sensor to track position. After the last scene, it wraps back to the first.',
+};
+
+// _inlineBtnCfg: which button event is loaded in the config pane. Only one
+// can be active at a time, which keeps the cfg-* element IDs unique.
 let _inlineBtnCfg = null; // { sensorId, btnNum, eventCode }
 
-// openInlineBtnCfg: expands the config editor inside the button cell
-// instead of a modal. forceMode preselects a mode (e.g. 'cycle' when
-// "+ Repeat" was clicked on a non-cycle row).
-function openInlineBtnCfg(sensorId, btnNum, eventCode, forceMode = null) {
+// initBtnCfg: seeds the config pane's working state (_cfgDlg,
+// _draftCycleScenes) for a button event without re-rendering.
+// forceMode preselects a mode (e.g. 'cycle' from a +repeat row).
+function initBtnCfg(sensorId, btnNum, eventCode, forceMode = null) {
   const s = state.sensors[sensorId];
   // Offer only the event types this button's hardware actually emits.
   const input = s.capabilities?.inputs?.[btnNum - 1];
@@ -3413,10 +3429,21 @@ function openInlineBtnCfg(sensorId, btnNum, eventCode, forceMode = null) {
   _draftCycleScenes = [...(existing?.sceneIds || [])];
   _cfgDlg = { sensorId, btnNum, eventCode: evCode, mode: forceMode || existing?.mode || 'toggle', sceneId: existing?.sceneId || '' };
   _inlineBtnCfg = { sensorId: String(sensorId), btnNum, eventCode: evCode };
-  _expandedRemotes?.add(String(sensorId));
+}
+
+// selectBtnEvent: event-row click - loads that event into the always-on
+// config pane at the bottom of the remote card.
+function selectBtnEvent(sensorId, btnNum, eventCode, forceMode = null) {
+  initBtnCfg(sensorId, btnNum, eventCode, forceMode);
   renderTab();
   if (document.getElementById('cfg-mode')) onCfgModeChange();
-  document.querySelector('.btn-cfg-inline')?.scrollIntoView({ block: 'nearest' });
+}
+
+function openInlineBtnCfg(sensorId, btnNum, eventCode, forceMode = null) {
+  initBtnCfg(sensorId, btnNum, eventCode, forceMode);
+  renderTab();
+  if (document.getElementById('cfg-mode')) onCfgModeChange();
+  document.querySelector('.remote-cfg-pane')?.scrollIntoView({ block: 'nearest' });
 }
 
 function closeInlineBtnCfg() {
@@ -3432,10 +3459,10 @@ function toggleInlineBtnCfg(sensorId, btnNum, evCode, forceMode = null) {
   openInlineBtnCfg(sensorId, btnNum, evCode, forceMode);
 }
 
-// inlineBtnCfgHtml: the former dialog body rendered inside the button
-// cell. The press event is fixed by which row's Set was clicked, so the
-// event pills are replaced by a label naming the event being edited.
-function inlineBtnCfgHtml(sensorId, btnNum) {
+// inlineBtnCfgHtml: the config editor for the selected button event.
+// Rendered statically in the remote card's cfg pane (inPane) or as an
+// anchored popup inside a btn-cell on the Remotes tab.
+function inlineBtnCfgHtml(sensorId, btnNum, inPane = false) {
   const evCode = _cfgDlg.eventCode;
   const existing = getButtonConfig(sensorId, btnNum, evCode);
   const scenes = state.scenes || {};
@@ -3457,8 +3484,9 @@ function inlineBtnCfgHtml(sensorId, btnNum) {
   }).join('');
 
   const evName = EVENT_NAMES[evTypeOf(evCode)] || `event ${evCode}`;
+  const btnName = BUTTON_NAMES[btnNum] || `Button ${btnNum}`;
   return `<div class="btn-cfg-inline">
-    <div class="form-row"><label>${escapeHtml(evName)} - mode</label>
+    <div class="form-row"><label>${escapeHtml(btnName)} - ${escapeHtml(evName)} - mode</label>
       <div class="mode-radio" role="radiogroup">
         <button type="button" class="mode-opt${prevMode==='toggle'?' selected':''}" data-mode="toggle" role="radio" aria-checked="${prevMode==='toggle'}" onclick="cfgDlgSetMode('toggle')">Toggle On/Off</button>
         <button type="button" class="mode-opt${prevMode==='scene'?' selected':''}" data-mode="scene" role="radio" aria-checked="${prevMode==='scene'}" onclick="cfgDlgSetMode('scene')">Recall Scene</button>
@@ -3466,15 +3494,15 @@ function inlineBtnCfgHtml(sensorId, btnNum) {
       </div>
       <input type="hidden" id="cfg-mode" value="${prevMode}">
     </div>
-    <div class="mode-desc" id="cfg-mode-desc"></div>
+    <div class="mode-desc" id="cfg-mode-desc">${CFG_MODE_DESCS[prevMode] || ''}</div>
 
-    <div id="cfg-scene-section" style="display:none">
+    <div id="cfg-scene-section" style="display:${prevMode === 'scene' ? '' : 'none'}">
       <div class="form-row"><label>Scene to Recall</label>
         <div id="cfg-scene-picker">${cfgScenePickerHtml('scene')}</div>
       </div>
     </div>
 
-    <div id="cfg-cycle-section" style="display:none">
+    <div id="cfg-cycle-section" style="display:${prevMode === 'cycle' ? '' : 'none'}">
       <div class="form-row"><label>Scene Cycle Order</label>
         <div class="cycle-list" id="cfg-cycle-list">${cycleListHtml || '<p class="muted">No scenes added yet.</p>'}</div>
         <div class="muted" style="font-size:9px;margin:4px 0 2px">Click a scene to add it:</div>
@@ -3484,15 +3512,17 @@ function inlineBtnCfgHtml(sensorId, btnNum) {
 
     <div class="dlg-error" id="cfg-error"></div>
     <div class="btn-actions" style="justify-content:flex-end;margin-top:6px;align-items:center">
-      <div class="cfg-actions-group" id="cfg-toggle-section" style="display:none">
+      <div class="cfg-actions-group" id="cfg-toggle-section" style="display:${prevMode === 'toggle' ? 'flex' : 'none'}">
         <div class="group-radio" role="radiogroup">${groupRadio('cfg-toggle-group')}</div>
         <input type="hidden" id="cfg-toggle-group" value="${prevGroup}">
       </div>
-      <div class="cfg-actions-group" id="cfg-cycle-group-row" style="display:none">
+      <div class="cfg-actions-group" id="cfg-cycle-group-row" style="display:${prevMode === 'cycle' ? 'flex' : 'none'}">
         <div class="group-radio" role="radiogroup">${groupRadio('cfg-cycle-group')}</div>
         <input type="hidden" id="cfg-cycle-group" value="${prevGroup}">
       </div>
-      <button class="btn sm" onclick="closeInlineBtnCfg()">Cancel</button>
+      ${inPane
+        ? `<button class="btn sm" onclick="selectBtnEvent('${sensorId}', ${btnNum}, ${_cfgDlg.eventCode})">Reset</button>`
+        : `<button class="btn sm" onclick="closeInlineBtnCfg()">Cancel</button>`}
       <button class="btn sm primary" onclick="saveButtonConfig('${sensorId}', ${btnNum})">Save</button>
     </div>
   </div>`;
@@ -3564,12 +3594,7 @@ function onCfgModeChange() {
   document.getElementById('cfg-scene-section').style.display = mode === 'scene' ? '' : 'none';
   document.getElementById('cfg-cycle-section').style.display = mode === 'cycle' ? '' : 'none';
   document.getElementById('cfg-cycle-group-row').style.display = mode === 'cycle' ? 'flex' : 'none';
-  const descs = {
-    toggle: 'Short press toggles the selected group on or off. Uses two rules that check the group\'s all_on state.',
-    scene: 'Short press recalls a single scene on its original group.',
-    cycle: 'Each press cycles to the next scene in the list. Uses a CLIPGenericStatus counter sensor to track position. After the last scene, it wraps back to the first.',
-  };
-  document.getElementById('cfg-mode-desc').textContent = descs[mode] || '';
+  document.getElementById('cfg-mode-desc').textContent = CFG_MODE_DESCS[mode] || '';
 }
 
 let _draftCycleScenes = [];
@@ -3633,8 +3658,7 @@ async function saveButtonConfig(sensorId, btnNum) {
   if (config) {
     saveButtonConfigLocal(sensorId, btnNum, config, eventCode);
   }
-  _inlineBtnCfg = null;
-  _cfgDlg = null;
+  initBtnCfg(sensorId, btnNum, eventCode);
   loadState();
 }
 
