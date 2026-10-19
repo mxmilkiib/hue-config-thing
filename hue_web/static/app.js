@@ -568,29 +568,41 @@ function initDragDrop() {
       document.querySelectorAll('.drag-over').forEach(zone => zone.classList.remove('drag-over'));
     });
   });
-  // Remote tabs: drag a tab onto another to reorder the remote selector row.
+  // Remote tabs: drag a tab onto another to reorder the remote selector
+  // row. A line above or below the target shows where it will land.
   document.querySelectorAll('.remote-tabs').forEach(row => {
+    const clearHints = () => row.querySelectorAll('.drop-before, .drop-after')
+      .forEach(t => t.classList.remove('drop-before', 'drop-after'));
     row.querySelectorAll('.remote-tab').forEach(tab => {
       tab.addEventListener('dragstart', e => {
         _dragData = { type: 'remote-tab', id: tab.dataset.remoteTabId };
         tab.style.opacity = '0.4';
         e.dataTransfer.effectAllowed = 'move';
       });
-      tab.addEventListener('dragend', () => { tab.style.opacity = ''; _dragData = null; });
+      tab.addEventListener('dragend', () => { tab.style.opacity = ''; clearHints(); _dragData = null; });
     });
     row.addEventListener('dragover', e => {
       if (_dragData?.type !== 'remote-tab') return;
       e.preventDefault(); e.dataTransfer.dropEffect = 'move';
+      clearHints();
+      const target = e.target.closest('.remote-tab');
+      if (!target || target.dataset.remoteTabId === _dragData.id) return;
+      const r = target.getBoundingClientRect();
+      target.classList.add(e.clientY < r.top + r.height / 2 ? 'drop-before' : 'drop-after');
     });
+    row.addEventListener('dragleave', e => { if (!row.contains(e.relatedTarget)) clearHints(); });
     row.addEventListener('drop', e => {
       e.preventDefault();
       if (!_dragData || _dragData.type !== 'remote-tab') return;
       const target = e.target.closest('.remote-tab');
       const ids = Array.from(row.querySelectorAll('.remote-tab')).map(t => t.dataset.remoteTabId);
       const fromIdx = ids.indexOf(_dragData.id);
-      let toIdx = target ? ids.indexOf(target.dataset.remoteTabId) : ids.length - 1;
-      if (fromIdx === -1 || fromIdx === toIdx) return;
-      ids.splice(toIdx, 0, ids.splice(fromIdx, 1)[0]);
+      if (fromIdx === -1) return;
+      ids.splice(fromIdx, 1);
+      let toIdx = target ? ids.indexOf(target.dataset.remoteTabId)
+        + (target.classList.contains('drop-after') ? 1 : 0) : ids.length;
+      if (toIdx === -1 || toIdx > ids.length) toIdx = ids.length;
+      ids.splice(toIdx, 0, _dragData.id);
       saveRemoteOrder(ids);
       renderTab();
       _dragData = null;

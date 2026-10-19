@@ -384,6 +384,10 @@ input[type=range] { padding: 0; border: none; background: none; }
 .remote-tab { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; padding: 3px 8px; background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); cursor: grab; transition: border-color 0.15s, background 0.15s; }
 .remote-tab:hover { border-color: var(--accent); }
 .remote-tab.selected { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent); }
+.remote-tab { position: relative; }
+.remote-tab.drop-before::before, .remote-tab.drop-after::after { content: ''; position: absolute; left: 4px; right: 4px; height: 2px; background: var(--accent); border-radius: 1px; }
+.remote-tab.drop-before::before { top: -3px; }
+.remote-tab.drop-after::after { bottom: -3px; }
 .remote-tab .rt-name { font-size: 11px; font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sequence-shelf { position: sticky; top: 0; z-index: 5; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 6px 10px; margin-top: 12px; margin-bottom: 8px; }
 .sequence-shelf-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 4px; }
