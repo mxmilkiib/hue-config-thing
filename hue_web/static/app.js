@@ -195,6 +195,21 @@ function saveSceneOrder(sceneIds) {
   order.scenes_global = sceneIds;
   saveOrder(order);
 }
+// getOrderedRemotes: applies the saved tab order to [id, sensor] entries;
+// unsaved remotes keep their bridge order at the end.
+function getOrderedRemotes(entries) {
+  const saved = loadOrder().remotes;
+  if (!saved) return entries;
+  const byId = new Map(entries);
+  const ordered = saved.filter(id => byId.has(String(id))).map(id => [id, byId.get(String(id))]);
+  for (const e of entries) if (!ordered.some(([id]) => String(id) === String(e[0]))) ordered.push(e);
+  return ordered;
+}
+function saveRemoteOrder(ids) {
+  const order = loadOrder();
+  order.remotes = ids;
+  saveOrder(order);
+}
 
 let _stateRequest = 0;
 let _lastFreshLoad = 0;
@@ -551,6 +566,34 @@ function initDragDrop() {
       card.style.opacity = '';
       _dragData = null;
       document.querySelectorAll('.drag-over').forEach(zone => zone.classList.remove('drag-over'));
+    });
+  });
+  // Remote tabs: drag a tab onto another to reorder the remote selector row.
+  document.querySelectorAll('.remote-tabs').forEach(row => {
+    row.querySelectorAll('.remote-tab').forEach(tab => {
+      tab.addEventListener('dragstart', e => {
+        _dragData = { type: 'remote-tab', id: tab.dataset.remoteTabId };
+        tab.style.opacity = '0.4';
+        e.dataTransfer.effectAllowed = 'move';
+      });
+      tab.addEventListener('dragend', () => { tab.style.opacity = ''; _dragData = null; });
+    });
+    row.addEventListener('dragover', e => {
+      if (_dragData?.type !== 'remote-tab') return;
+      e.preventDefault(); e.dataTransfer.dropEffect = 'move';
+    });
+    row.addEventListener('drop', e => {
+      e.preventDefault();
+      if (!_dragData || _dragData.type !== 'remote-tab') return;
+      const target = e.target.closest('.remote-tab');
+      const ids = Array.from(row.querySelectorAll('.remote-tab')).map(t => t.dataset.remoteTabId);
+      const fromIdx = ids.indexOf(_dragData.id);
+      let toIdx = target ? ids.indexOf(target.dataset.remoteTabId) : ids.length - 1;
+      if (fromIdx === -1 || fromIdx === toIdx) return;
+      ids.splice(toIdx, 0, ids.splice(fromIdx, 1)[0]);
+      saveRemoteOrder(ids);
+      renderTab();
+      _dragData = null;
     });
   });
   document.querySelectorAll('[data-scene-grid]').forEach(grid => {
@@ -2566,9 +2609,10 @@ function renderRemoteAccordion() {
   // Single-open: exactly one remote panel is expanded at a time; the
   // tab row above switches between remotes.
   if (_expandedRemotes === null || !_expandedRemotes.size) _expandedRemotes = new Set([remotes[0][0]]);
-  const selEntry = remotes.find(([id]) => _expandedRemotes.has(String(id))) || remotes[0];
+  const orderedRemotes = getOrderedRemotes(remotes);
+  const selEntry = orderedRemotes.find(([id]) => _expandedRemotes.has(String(id))) || orderedRemotes[0];
 
-  const tabs = remotes.map(([id, s]) => {
+  const tabs = orderedRemotes.map(([id, s]) => {
     const selected = String(id) === String(selEntry[0]);
     const battery = s.config?.battery;
     const inputs = s.capabilities?.inputs || [];
@@ -2584,7 +2628,7 @@ function renderRemoteAccordion() {
         .map(c => c.mode === 'cycle' && c.sceneIds?.length ? `cycle×${c.sceneIds.length}` : c.mode))];
       return modes.length ? `<span class="btn-sum-chip" title="Button ${btnNum}">${btnNum}:${modes.join('+')}</span>` : '';
     }).join('');
-    return `<div class="remote-tab${selected ? ' selected' : ''}" tabindex="0" data-kb role="button" onclick="selectRemote('${id}')">
+    return `<div class="remote-tab${selected ? ' selected' : ''}" tabindex="0" data-kb role="button" draggable="true" data-remote-tab-id="${id}" onclick="selectRemote('${id}')">
       <span class="rt-name">${escapeHtml(s.name)}</span>${!s.config?.reachable ? '<span class="badge red">unreachable</span>' : ''}${btnSumChips}${batteryBadge}
     </div>`;
   }).join('');
