@@ -1103,7 +1103,7 @@ function renderRoomSelector() {
       </span>
     </button>`;
   }).join('');
-  return `<div class="room-selector">${buttons}<button type="button" class="room-pick room-pick-add" onclick="createGroup()"><span class="room-pick-name">+ Group</span></button></div>`;
+  return `<div class="room-selector">${buttons}<button type="button" class="room-pick room-pick-add" onclick="createGroup()"><span class="room-pick-name">+</span></button></div>`;
 }
 
 function selectRoom(gid) {
