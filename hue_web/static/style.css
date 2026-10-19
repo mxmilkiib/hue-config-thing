@@ -115,6 +115,7 @@ input[type=range] { padding: 0; border: none; background: none; }
 .light-card .info { font-size: 10px; color: var(--text-dim); flex-shrink: 0; }
 .light-card input[type=range] { flex: 1; min-width: 0; }
 .light-card .controls { display: flex; gap: 3px; flex-shrink: 0; align-items: center; }
+.light-card .row1 .btn { display: inline-flex; align-items: center; justify-content: center; }
 .light-card.drag-over { border-color: var(--accent); background: var(--accent-soft); }
 .room-pick.drag-over { border-color: var(--accent); background: var(--accent-soft); }
 
