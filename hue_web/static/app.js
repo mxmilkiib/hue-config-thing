@@ -741,7 +741,7 @@ function renderLightCard(id, l) {
     <div class="color-bar" style="background:${color}"></div>
     <div class="row1">
       <span class="name" title="${escapeHtml(l.name)}">${escapeHtml(l.name)}</span>
-      <span class="light-power${on?' on':''}" tabindex="0" data-kb role="button" onclick="event.stopPropagation();toggleLight(${id})" title="${on?'Turn off':'Turn on'}">&#x23FB;</span>
+      <span class="light-power${on?' on':''}" tabindex="0" data-kb role="button" onclick="event.stopPropagation();toggleLight(${id})" title="${on?'Turn off':'Turn on'}"><svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6 1.5v4"/><path d="M3.2 3.2a4.2 4.2 0 1 0 5.6 0"/></svg></span>
       <button class="btn sm" onclick="event.stopPropagation(); editLight(${id})" title="Configure" style="padding:2px">
         <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/><path d="M8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.4 1.4M11.6 11.6L13 13M3 13l1.4-1.4M11.6 4.4L13 3"/><circle cx="8" cy="8" r="2.5"/></svg>
       </button>
