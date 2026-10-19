@@ -156,7 +156,7 @@ input[type=range] { padding: 0; border: none; background: none; }
 .room-pick { background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); padding: 6px 12px; color: var(--text); text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 4px; transition: border-color 0.15s, background 0.15s; flex: 1 1 110px; min-width: 0; }
 .room-pick:hover { border-color: var(--accent); }
 .room-pick.selected { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent); }
-.room-pick-name { font-size: 24px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.room-pick-name { font-size: 18px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .room-pick-side { display: flex; align-items: center; gap: 8px; }
 .room-pick-power { margin-left: auto; color: var(--text-dimmer); cursor: pointer; padding: 1px 4px; border-radius: var(--radius); display: inline-flex; }
 .room-pick-power:hover { color: var(--text); background: var(--border); }
