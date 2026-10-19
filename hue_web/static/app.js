@@ -114,7 +114,8 @@ function saveCache(s) {
 // ─────────────────────────────────────────────────────────────
 const PERSISTED_KEY = k =>
   k === 'hue_order_v1' || k === 'hue_expanded_remotes' || k === 'hue_sequences' ||
-  k === 'hue_selected_remote' || k === 'hue_scenes_split' || k.startsWith('btn_cfg_');
+  k === 'hue_selected_remote' || k === 'hue_scenes_split' || k === 'hue_remotes_hidden' ||
+  k.startsWith('btn_cfg_');
 const _lsSet = localStorage.setItem.bind(localStorage);
 const _lsDel = localStorage.removeItem.bind(localStorage);
 let _lsSyncTimer = null;
@@ -424,6 +425,21 @@ function renderNavigation() {
 
 function toggleHeader() {
   document.getElementById('header').classList.toggle('expanded');
+}
+
+// toggleRemotesPanel: header button to show/hide the remotes column on
+// the overview. Persisted so the choice survives reloads and syncs to
+// hue_state.json like other UI state.
+function applyRemotesPanelPref() {
+  const hidden = localStorage.getItem('hue_remotes_hidden') === '1';
+  document.getElementById('app').classList.toggle('remotes-hidden', hidden);
+  document.getElementById('remotes-toggle')?.classList.toggle('primary', !hidden);
+}
+
+function toggleRemotesPanel() {
+  const hidden = localStorage.getItem('hue_remotes_hidden') !== '1';
+  localStorage.setItem('hue_remotes_hidden', hidden ? '1' : '0');
+  applyRemotesPanelPref();
 }
 
 function switchSection(id) {
@@ -4671,4 +4687,4 @@ function scheduleEventRender() {
 // Init — hydrate persisted UI state from the server, then load bridge
 // state and render the overview.
 // ─────────────────────────────────────────────────────────────
-(async () => { await hydrateFromServer(); loadState(); })();
+(async () => { await hydrateFromServer(); applyRemotesPanelPref(); loadState(); })();
