@@ -170,7 +170,8 @@ input[type=range] { padding: 0; border: none; background: none; }
 .room-pick-add:hover { color: var(--accent); }
 .room-light-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-dimmer); }
 .room-light-dot.on { background: var(--success); }
-.holon-header.room-controls-bar { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface2); margin-top: 8px; }
+.holon-header.room-controls-bar { flex-wrap: wrap; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface2); margin-top: 8px; }
+.room-controls-bar .actions { flex-wrap: wrap; }
 .holon-header label { font-size: 10px; color: var(--text-dim); white-space: nowrap; }
 .holon-header input[type=range] { flex: 1; min-width: 60px; }
 .holon-header .bri-val { font-size: 11px; font-weight: 600; min-width: 36px; text-align: right; }
@@ -275,7 +276,11 @@ input[type=range] { padding: 0; border: none; background: none; }
 .btn-cell .event-row.ev-selected { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
 .btn-cfg-inline .form-row { margin-bottom: 6px; }
 
-.btn-cfg-inline .mode-desc { font-size: 9px; }
+.btn-cfg-inline .mode-desc, .remote-guide { font-size: 12px; line-height: 1.45; color: var(--text-dim); margin: 4px 0 8px; }
+.remote-guide strong { color: var(--accent); }
+.remote-cfg-pane .scene-picker { max-height: 152px; overflow-y: auto; }
+.remote-cfg-pane .btn-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.remote-cfg-pane .mode-opt, .remote-cfg-pane .btn { min-height: 30px; font-size: 12px; }
 .mode-radio { display: flex; gap: 4px; }
 .group-radio { display: flex; flex-wrap: wrap; gap: 4px; }
 .group-radio .mode-opt { flex: 0 0 auto; }
@@ -368,13 +373,30 @@ input[type=range] { padding: 0; border: none; background: none; }
 /* Split layout: left column rooms/scenes, right column the remote panel */
 .split-layout { display: flex; gap: 12px; align-items: flex-start; }
 .split-left { flex: 1 1 0; min-width: 0; }
-.split-right { flex: 0 0 430px; min-width: 0; align-self: flex-start; position: sticky; top: 0; }
+.split-right { flex: 0 0 min(430px, 46%); min-width: 0; }
+@media (min-width: 960px) {
+  #app:has(.split-layout) { height: calc(100dvh / 1.2); }
+  .split-layout { height: 100%; }
+  .split-left, .split-right { max-height: 100%; overflow-y: auto; scrollbar-gutter: stable; }
+}
+@media (min-width: 901px) and (max-width: 1250px) {
+  .split-left .scenes-anims { grid-template-columns: 1fr; }
+  .split-left .col-split { display: none; }
+}
 #app.remotes-hidden .split-right { display: none; }
-@media (max-width: 1100px) { .split-layout { flex-direction: column; } .split-right { flex: 1; width: 100%; position: static; } }
+@media (max-width: 959px) { .split-layout { flex-direction: column; } .split-right { flex: 1; width: 100%; } }
+.assignment-preview { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; background: var(--surface); border: 1px solid var(--accent); padding: 6px; margin-bottom: 6px; font-size: 11px; }
+.assignment-preview span { flex: 1 1 126px; }
 .remote-panel { display: flex; flex-direction: column; gap: 6px; }
-.remote-panel .remote-grid { grid-template-columns: 1fr; gap: 6px; margin-bottom: 0; }
+.remote-panel .remote-grid { grid-template-columns: minmax(0, 1fr); gap: 6px; margin-bottom: 0; }
 .remote-panel .btn-cell { padding: 4px 6px; gap: 2px; }
-.remote-panel .btn-cell .event-row { padding: 1px 4px; }
+.remote-panel .btn-cell .event-row { padding: 3px 5px; min-height: 30px; font-size: 11px; }
+.remote-panel .btn-cell .btn-name { font-size: 13px; }
+.remote-panel .btn-cell .event-row .ev-label { white-space: normal; }
+.remote-panel .btn-cell .event-row[data-event-code$="002"] .ev-label { color: var(--text); font-weight: 600; }
+.remote-panel .btn-cell .event-row .mini-scene-card .name { font-size: 11px; }
+.remote-panel .event-row .drop-hint { font-size: 11px; color: var(--accent); }
+.remote-panel .event-row.drag-over { border: 1px dashed var(--accent); background: var(--surface); }
 .remote-panel .btn-cell .btn-header { gap: 4px; row-gap: 2px; }
 .remote-panel .holon-header, .remote-panel .btn-cell .btn-header, .remote-panel .event-row, .remote-panel .holon-header .actions { flex-wrap: wrap; }
 .remote-panel .remote-accordion-item .holon-header .name { flex: 1 1 100px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -415,13 +437,8 @@ input[type=range] { padding: 0; border: none; background: none; }
 /* Drag-drop zone on buttons */
 .btn-drop-zone { border: 2px dashed transparent; border-radius: var(--radius); transition: border-color 0.15s, background 0.15s, box-shadow 0.15s; min-height: 40px; }
 .btn-drop-zone.drag-over { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 8px rgba(168,158,217,0.3); }
-.btn-drop-zone.saving { position: relative; border-color: var(--warn); background: rgba(245,158,11,0.12); pointer-events: none; }
-.btn-drop-zone.saving::after { content: 'Saving...'; position: absolute; top: 0; right: 3px; padding: 0 3px; background: var(--surface); color: var(--warn); font-size: 9px; }
 .btn-drop-zone .drop-hint { font-size: 9px; color: var(--text-dim); text-align: center; padding: 4px; }
 .event-row.btn-drop-zone { border-width: 1px; min-height: 0; padding: 2px 4px; }
-.btn-cell.btn-drop-zone { border-style: dashed; border-color: var(--border); }
-.btn-cell.btn-drop-zone.drag-over { border-color: var(--accent); box-shadow: 0 0 12px rgba(168,158,217,0.4); }
-.btn-drop-hint { font-size: 9px; color: var(--text-dimmer); font-style: italic; margin-left: auto; }
 
 /* Progress bar */
 .progress { height: 3px; background: var(--surface2); border-radius: 1px; overflow: hidden; margin-top: 3px; }

@@ -485,7 +485,11 @@ function renderTab() {
     whitelist: renderWhitelist, entertainment: renderEntertainment,
     cleanup: renderCleanup,
   };
+  const panelTop = c.querySelector('.split-right')?.scrollTop || 0;
+  const sceneTop = c.querySelector('.split-left')?.scrollTop || 0;
   c.innerHTML = (renderers[currentTab] || renderOverview)();
+  if (panelTop && c.querySelector('.split-right')) c.querySelector('.split-right').scrollTop = panelTop;
+  if (sceneTop && c.querySelector('.split-left')) c.querySelector('.split-left').scrollTop = sceneTop;
   initDragDrop();
   if (currentTab === 'rules') {
     for (const [key, value] of Object.entries(_ruleFilters)) document.getElementById(`rule-${key}`).value = value;
@@ -503,28 +507,36 @@ function renderTab() {
 let _dragData = null;
 let _buttonDropSaving = false;
 
-async function saveDroppedScene(zone, remoteId, btnNum, sceneId, eventCode, cycleIdx) {
+function stageDroppedScene(remoteId, btnNum, sceneId, eventCode, cycleIdx) {
   if (_buttonDropSaving) return;
-  _buttonDropSaving = true;
-  zone.classList.add('saving');
-  zone.setAttribute('aria-busy', 'true');
-  clearError();
-  const evCode = eventCode ?? evCodeFor(btnNum, SHORT_RELEASE);
-  const target = `${state.sensors?.[remoteId]?.name || remoteId} ${BUTTON_NAMES[btnNum] || `Button ${btnNum}`} ${EVENT_NAMES[evTypeOf(evCode)] || evCode}`;
-  showToast(`Saving to ${target}...`, 'saving');
-  try {
-    const changed = cycleIdx != null
-      ? await dropSceneOnCycleStep(remoteId, btnNum, sceneId, cycleIdx, eventCode)
-      : await dropSceneOnButton(remoteId, btnNum, sceneId, eventCode);
-    showToast(changed === false ? 'No changes made.' : `Saved to ${target}.`, changed === false ? 'idle' : 'done');
-  } catch (error) {
-    showError(error);
-    showToast(`Save failed for ${target}.`, 'error');
-  } finally {
-    _buttonDropSaving = false;
-    zone.classList.remove('saving');
-    zone.removeAttribute('aria-busy');
+  const same = _cfgDlg?.sensorId === remoteId && _cfgDlg.btnNum === btnNum && _cfgDlg.eventCode === eventCode;
+  if (!same && _cfgDlg?.dirty) return showToast('Save or reset the current assignment first.', 'error');
+  const cfg = same ? _cfgDlg : getButtonConfig(remoteId, btnNum, eventCode);
+  const prior = cfg?.mode === 'cycle' ? (same ? _draftCycleScenes : cfg.sceneIds)
+    : cfg?.mode === 'scene' && cfg.sceneId ? [cfg.sceneId] : [];
+  const incoming = sceneId.startsWith('_seq_') ? getSequence(sceneId)?.sceneIds : [sceneId];
+  if (!incoming?.length) return showToast('This sequence has no scenes.', 'error');
+  const group = (cfg?.mode === 'cycle' && cfg.groupId) || state.scenes?.[prior[0]]?.group
+    || (sceneId.startsWith('_seq_') ? _selectedRoom : state.scenes?.[sceneId]?.group) || _selectedRoom;
+  const steps = sequenceScenesForRoom(incoming, group);
+  if (!steps) return;
+  const additions = [...new Set(steps)].filter(id => !prior.includes(id));
+  if (!additions.length) return showToast('Already in this assignment.', 'idle');
+  const ids = [...prior];
+  ids.splice(cycleIdx ?? ids.length, 0, ...additions);
+  if (!same) initBtnCfg(remoteId, btnNum, eventCode);
+  _draftCycleScenes = ids;
+  Object.assign(_cfgDlg, { mode: ids.length > 1 ? 'cycle' : 'scene', sceneId: ids[0], groupId: group, dirty: true });
+  renderTab();
+}
+
+function buttonEvents(input, btnNum) {
+  const codes = (input?.events || []).map(e => Number(e.buttonevent)).filter(Number.isInteger);
+  const release = evCodeFor(btnNum, SHORT_RELEASE);
+  if (!codes.length || codes.includes(release)) {
+    return [release, ...codes.filter(code => code !== release)];
   }
+  return codes;
 }
 
 function initDragDrop() {
@@ -703,7 +715,9 @@ function initDragDrop() {
         if (!_buttonDropSaving) zone.classList.add('drag-over');
       }
     });
-    zone.addEventListener('dragleave', () => { zone.classList.remove('drag-over'); });
+    zone.addEventListener('dragleave', e => {
+      if (!zone.contains(e.relatedTarget)) zone.classList.remove('drag-over');
+    });
     zone.addEventListener('drop', e => {
       e.preventDefault();
       e.stopPropagation();
@@ -715,7 +729,7 @@ function initDragDrop() {
       const cycleIdx = zone.dataset.cycleIdx != null ? parseInt(zone.dataset.cycleIdx) : null;
       const eventCode = zone.dataset.eventCode ? parseInt(zone.dataset.eventCode) : null;
       _dragData = null;
-      saveDroppedScene(zone, remoteId, btnNum, sceneId, eventCode, cycleIdx);
+      stageDroppedScene(remoteId, btnNum, sceneId, eventCode, cycleIdx);
     });
   });
 
@@ -2515,7 +2529,7 @@ function deleteScene(id) {
 // thousands digit is the button number (e.g. 1002 = button 1, short_release).
 // ─────────────────────────────────────────────────────────────
 const BUTTON_NAMES = { 1: 'On/Off', 2: 'Dim Up', 3: 'Dim Down', 4: 'Hue/Color' };
-const EVENT_NAMES = { 0: 'press down', 1: 'hold repeat', 2: 'release', 3: 'release after hold', 4: 'hold' };
+const EVENT_NAMES = { 0: 'press down', 1: 'hold repeat', 2: 'press (release)', 3: 'release after hold', 4: 'hold' };
 const EVENT_SHORT = { 0: 'down', 1: 'rep', 2: 'rel', 3: 'hold-rel', 4: 'hold' };
 const evCodeFor = (btn, type) => btn * 1000 + type;
 const btnOfEvCode = code => Math.floor(code / 1000);
@@ -2539,9 +2553,8 @@ function detectButtonBehavior(sensorId, eventCode, rules) {
   if (!evRules.length) return null;
 
   // Check for counter-based cycle: rules with status eq N conditions and scene actions
-  const cycleRules = evRules.filter(r =>
-    r.conditions.some(c => c.operator === 'eq' && c.address?.includes('/state/status'))
-  );
+  const counterStep = r => r.conditions.find(c => c.operator === 'eq' && c.address?.includes('/state/status'));
+  const cycleRules = evRules.filter(counterStep).sort((a, b) => Number(counterStep(a).value) - Number(counterStep(b).value));
   if (cycleRules.length >= 2) {
     const sceneIds = [];
     let groupId = null;
@@ -2702,24 +2715,16 @@ function remoteCardHtml(id, s) {
     const scenes = state.scenes || {};
 
     // The config pane is always visible, editing whichever event row is
-    // selected. Default to the first configured event, else button 1's
-    // primary event.
+    // selected. Prefer short release for repeated presses.
     if (!_inlineBtnCfg || String(_inlineBtnCfg.sensorId) !== String(id)) {
-      let sel = null;
-      for (let i = 0; i < inputs.length && !sel; i++) {
-        for (const et of [0, 1, 2, 3, 4]) {
-          if (getButtonConfig(id, i + 1, evCodeFor(i + 1, et))) { sel = [i + 1, evCodeFor(i + 1, et)]; break; }
-        }
-      }
-      initBtnCfg(id, sel ? sel[0] : 1, sel ? sel[1] : null);
+      initBtnCfg(id, 1, buttonEvents(inputs[0], 1)[0]);
     }
     const selEvFor = btnNum => (_inlineBtnCfg && String(_inlineBtnCfg.sensorId) === String(id)
       && _inlineBtnCfg.btnNum === btnNum) ? _inlineBtnCfg.eventCode : null;
     const buttons = inputs.map((input, i) => {
         const btnNum = i + 1;
         const btnName = BUTTON_NAMES[btnNum] || `Button ${btnNum}`;
-        const cfg = getButtonConfig(id, btnNum);
-        const events = input.events || [];
+        const codes = buttonEvents(input, btnNum);
         // One chip per press type that has an action, from stored configs
         // or derived from bridge rules — shown in the button header.
         const evChips = [0, 1, 2, 3, 4].map(et => {
@@ -2729,160 +2734,72 @@ function remoteCardHtml(id, s) {
         }).filter(Boolean);
 
         // Build a clean event → scene association table
-        // Always show all event types with a swatch slot next to each
+        // Keep existing assignments visible even if capabilities omit them.
         const eventRows = [];
-        const ALL_EVENT_TYPES = [0, 1, 2, 3, 4]; // initial_press, repeat, short_release, long_release, long_press
-        const evCfgMap = {}; // per-event-type local configs, collected in the else branch below
         // Event rows are themselves the selector: click a row to load
         // that event into the always-on config pane. evSel marks the
         // currently edited row.
         const selEv = selEvFor(btnNum);
         const evSel = (evCode, hasAction = false) =>
-          `class="event-row btn-drop-zone${hasAction ? ' has-action' : ''}${evCode === selEv ? ' ev-selected' : ''}"`;
+          `tabindex="0" data-kb role="button" class="event-row btn-drop-zone${hasAction ? ' has-action' : ''}${evCode === selEv ? ' ev-selected' : ''}"`;
         const evClick = (evCode, forceMode = null) =>
           `onclick="selectBtnEvent('${id}', ${btnNum}, ${evCode}${forceMode ? `, '${forceMode}'` : ''})"`;
 
-        if (cfg?.mode === 'cycle' && cfg.sceneIds?.length) {
-          // Local cycle config: show each press count with its scene inline
-          const cycleEvCode = cfg.eventCode || evCodeFor(btnNum, SHORT_RELEASE);
-          cfg.sceneIds.forEach((sid, idx) => {
-            const mc = miniSceneCard(sid);
-            eventRows.push(`<div ${evSel(cycleEvCode, true)} ${evClick(cycleEvCode, 'cycle')} data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${cycleEvCode}" data-cycle-idx="${idx}">
-              <span class="dot on"></span>
-              <span class="ev-label">${idx + 1}x</span>
-              ${mc || `<span class="pill">${scenes[sid]?.name || sid}</span>`}
-            </div>`);
-          });
-          eventRows.push(`<div ${evSel(cycleEvCode)} ${evClick(cycleEvCode, 'cycle')} data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${cycleEvCode}" data-cycle-idx="${cfg.sceneIds.length}">
-            <span class="dot off"></span>
-            <span class="ev-label muted">${cfg.sceneIds.length + 1}x press</span>
-            <span class="drop-hint" style="padding:0">Drag scene here</span>
-          </div>`);
-        } else {
-          // Show each native event with its detected behavior
-          const hasCycle = events.some(ev => {
-            const beh = detectButtonBehavior(id, ev.buttonevent, rules);
-            return beh?.type === 'cycle';
-          });
-
-          // Build a map of event code → behavior for all event types
-          // Checks both bridge rules and per-event-type local configs
-          const evBehaviorMap = {};
-          ALL_EVENT_TYPES.forEach(evType => {
-            const evCode = evCodeFor(btnNum, evType);
-            const evCfg = getButtonConfig(id, btnNum, evCode);
-            if (evCfg) {
-              evCfgMap[evCode] = evCfg;
-              // Convert local config to behavior-like object for rendering
-              if (evCfg.mode === 'scene') {
-                evBehaviorMap[evCode] = { type: 'scene', sceneId: evCfg.sceneId, groupId: evCfg.groupId };
-              } else if (evCfg.mode === 'cycle') {
-                evBehaviorMap[evCode] = { type: 'cycle', sceneIds: evCfg.sceneIds, groupId: evCfg.groupId, counterSensorId: evCfg.counterSensorId };
-              } else if (evCfg.mode === 'toggle') {
-                evBehaviorMap[evCode] = { type: 'toggle', groupIds: [evCfg.groupId] };
-              }
-            } else if (!cfg) {
-              const behavior = detectButtonBehavior(id, evCode, rules);
-              if (behavior) evBehaviorMap[evCode] = behavior;
-            }
-          });
-
-          // Show all event types for this button
-          ALL_EVENT_TYPES.forEach(evType => {
-            const evCode = evCodeFor(btnNum, evType);
-            const evLabel = EVENT_NAMES[evType] || `event ${evType}`;
-            const ev = events.find(e => e.buttonevent === evCode);
-            if (!ev && !hasCycle) {
-              // Event not reported by this remote — skip unless we have rules or local config for it
-              const evRules = rules.filter(r => {
-                const bc = r.conditions.find(c => c.address?.includes('/buttonevent'));
-                return bc && bc.value === String(evCode);
-              });
-              if (!evRules.length && !cfg && !evCfgMap[evCode]) return;
-            }
-            if (hasCycle && evType === 0) return; // initial_press hidden for cycle mode
-
+        for (const et of [0, 1, 2, 3, 4]) {
+          const code = evCodeFor(btnNum, et);
+          if (!codes.includes(code) && (evChips.some(c => c.code === code) || detectButtonBehavior(id, code, rules))) codes.push(code);
+        }
+        codes.forEach(evCode => {
+            const evLabel = EVENT_NAMES[evTypeOf(evCode)] || `event ${evCode}`;
             const evRules = rules.filter(r => {
               const bc = r.conditions.find(c => c.address?.includes('/buttonevent'));
               return bc && bc.value === String(evCode);
             });
             const hasRules = evRules.length > 0;
-            const behavior = evBehaviorMap[evCode];
+            const draft = evCode === selEv && _cfgDlg.dirty;
+            const cfg = draft ? _cfgDlg : getButtonConfig(id, btnNum, evCode);
+            const behavior = draft ? { ...cfg, sceneIds: _draftCycleScenes } : cfg;
 
-            if (behavior?.type === 'cycle') {
+            if (behavior?.mode === 'cycle') {
               behavior.sceneIds.forEach((sid, idx) => {
                 const mc = miniSceneCard(sid);
                 eventRows.push(`<div ${evSel(evCode, true)} ${evClick(evCode, 'cycle')} data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}" data-cycle-idx="${idx}">
                   <span class="dot on"></span>
-                  <span class="ev-label">${evLabel} &middot; ${idx + 1}x</span>
+                  <span class="ev-label">${evLabel}</span>
                   ${mc || `<span class="pill">${scenes[sid]?.name || sid}</span>`}
+                  <span class="drop-hint">Insert before ${idx + 1}</span>
                 </div>`);
               });
               eventRows.push(`<div ${evSel(evCode)} ${evClick(evCode, 'cycle')} data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}" data-cycle-idx="${behavior.sceneIds.length}">
                 <span class="dot off"></span>
-                <span class="ev-label muted">${evLabel} &middot; ${behavior.sceneIds.length + 1}x</span>
-                <span class="drop-hint" style="padding:0">Drag scene here</span>
+                <span class="ev-label muted">${evLabel}</span>
+                <span></span><span class="drop-hint">+ Step ${behavior.sceneIds.length + 1}</span>
               </div>`);
-            } else if (behavior?.type === 'scene') {
+            } else if (behavior?.mode === 'scene' && behavior.sceneId) {
               const mc = miniSceneCard(behavior.sceneId);
               eventRows.push(`<div ${evSel(evCode, true)} ${evClick(evCode)} data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}" data-cycle-idx="1">
                 <span class="dot on"></span>
                 <span class="ev-label">${evLabel}</span>
                 ${mc || `<span class="pill">${scenes[behavior.sceneId]?.name || behavior.sceneId}</span>`}
-                <span class="drop-hint" style="padding:0">Drag to cycle</span>
+                <span class="drop-hint">+ Start cycle</span>
               </div>`);
-            } else if (behavior?.type === 'toggle') {
-              const gnames = behavior.groupIds.map(gid => state.groups?.[gid]?.name || gid);
+            } else if (behavior?.mode === 'toggle') {
+              const group = state.groups?.[behavior.groupId]?.name || behavior.groupId || '';
               eventRows.push(`<div ${evSel(evCode, true)} ${evClick(evCode)} data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}">
                 <span class="dot on"></span>
                 <span class="ev-label">${evLabel}</span>
-                <span class="ev-swatch empty"></span>
-                <span class="pill">toggle ${gnames.join(', ')}</span>
+                <span>Toggle ${escapeHtml(group)}</span>
+                <span class="drop-hint">Replace toggle</span>
               </div>`);
-            } else if (cfg?.mode === 'scene' && evType === SHORT_RELEASE) {
-              const mc = miniSceneCard(cfg.sceneId);
-              eventRows.push(`<div ${evSel(evCode, true)} ${evClick(evCode)} data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}" data-cycle-idx="1">
-                <span class="dot on"></span>
-                <span class="ev-label">${evLabel}</span>
-                ${mc || `<span class="pill">${state.scenes?.[cfg.sceneId]?.name || cfg.sceneId}</span>`}
-                <span class="drop-hint" style="padding:0">Drag to cycle</span>
-              </div>`);
-            } else if (cfg?.mode === 'toggle' && evType === SHORT_RELEASE) {
-              const gname = state.groups?.[cfg.groupId]?.name || cfg.groupId;
-              eventRows.push(`<div ${evSel(evCode, true)} ${evClick(evCode)} data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}">
-                <span class="dot on"></span>
-                <span class="ev-label">${evLabel}</span>
-                <span class="ev-swatch empty"></span>
-                <span class="pill">toggle ${gname}</span>
-              </div>`);
-            } else if (hasRules) {
+            } else if (hasRules && !draft) {
               const ruleSceneIds = evRules.map(r => r.actions?.find(a => a.body?.scene)?.body?.scene).filter(Boolean);
               const uniqueSceneIds = [...new Set(ruleSceneIds)];
               const acts = evRules.map(r => describeAction(r.actions?.[0] || {}, state.groups||{}, state.lights||{}, state.sensors||{}, state.scenes||{})).join('; ');
-              if (uniqueSceneIds.length === 1) {
-                const mc = miniSceneCard(uniqueSceneIds[0]);
-                eventRows.push(`<div ${evSel(evCode, true)} ${evClick(evCode)} data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}" data-cycle-idx="1">
-                  <span class="dot on"></span>
-                  <span class="ev-label">${evLabel}</span>
-                  ${mc || `<span class="pill">${scenes[uniqueSceneIds[0]]?.name || uniqueSceneIds[0]}</span>`}
-                  <span class="drop-hint" style="padding:0">Drag to cycle</span>
-                </div>`);
-              } else if (uniqueSceneIds.length > 1) {
-                const swatches = uniqueSceneIds.map(sid => miniSceneCard(sid)).join('');
-                eventRows.push(`<div ${evSel(evCode, true)} ${evClick(evCode)} data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}">
-                  <span class="dot on"></span>
-                  <span class="ev-label">${evLabel}</span>
-                  <span class="ev-swatch-row">${swatches}</span>
-                  <span class="drop-hint" style="padding:0">Drag to cycle</span>
-                </div>`);
-              } else {
-                eventRows.push(`<div ${evSel(evCode, true)} ${evClick(evCode)} data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}">
-                  <span class="dot on"></span>
-                  <span class="ev-label">${evLabel}</span>
-                  <span class="ev-swatch empty"></span>
-                  <span class="pill" title="${escapeHtml(acts)}">${evRules.length} rules</span>
-                </div>`);
-              }
+              eventRows.push(`<div class="event-row has-action" role="button" tabindex="0" data-kb onclick="showButtonRules(${id}, ${evCode})">
+                <span class="dot on"></span><span class="ev-label">${evLabel}</span>
+                <span class="ev-swatch-row">${uniqueSceneIds.map(miniSceneCard).join('')}</span>
+                <span class="pill" title="${escapeHtml(acts)}">${evRules.length} custom rule${evRules.length === 1 ? '' : 's'}</span>
+              </div>`);
             } else {
               eventRows.push(`<div ${evSel(evCode)} ${evClick(evCode)} data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}">
                 <span class="dot off"></span>
@@ -2891,29 +2808,30 @@ function remoteCardHtml(id, s) {
                 <span class="drop-hint" style="padding:0">Drag scene here</span>
               </div>`);
             }
-          });
-        }
+        });
 
-        const hasAnyCfg = evChips.length > 0;
-
-        return `<div class="btn-cell btn-drop-zone" data-remote-id="${id}" data-btn-num="${btnNum}">
+        return `<div class="btn-cell">
           <div class="btn-header">
             <span class="btn-name">${btnName}</span>
             ${evChips.map(c => {
               const lbl = c.cfg.mode === 'cycle' && c.cfg.sceneIds?.length ? `cycle×${c.cfg.sceneIds.length}` : c.cfg.mode;
               return `<span class="btn-cfg-badge" title="${EVENT_NAMES[c.et]} - on-bridge rules">${EVENT_SHORT[c.et]}·${lbl}<span class="cfg-clear" tabindex="0" data-kb role="button" onclick="event.stopPropagation();clearButtonConfig('${id}', ${btnNum}, ${c.code})" title="Clear">&times;</span></span>`;
             }).join('')}
-            ${!hasAnyCfg && eventRows.length === 0 ? '<span class="btn-drop-hint">drag scene here</span>' : ''}
-            ${cfg ? `<span class="btn-actions"><button class="btn sm danger" onclick="clearButtonConfig('${id}', ${btnNum})">Clear</button></span>` : ''}
           </div>
           <div class="btn-events">${eventRows.join('')}</div>
         </div>`;
       }).join('');
 
-    const cfgPane = _inlineBtnCfg && String(_inlineBtnCfg.sensorId) === String(id)
+    const cfgPane = inputs.length && _inlineBtnCfg && String(_inlineBtnCfg.sensorId) === String(id)
       ? `<div class="remote-cfg-pane">${inlineBtnCfgHtml(id, _inlineBtnCfg.btnNum, true)}</div>`
       : '';
 
+    const preview = _cfgDlg?.dirty ? `<div class="assignment-preview" role="status">
+      <span>Unsaved: ${BUTTON_NAMES[_cfgDlg.btnNum] || `Button ${_cfgDlg.btnNum}`} / ${EVENT_NAMES[evTypeOf(_cfgDlg.eventCode)] || _cfgDlg.eventCode}
+      <br>${_cfgDlg.mode === 'cycle' ? `${_draftCycleScenes.length} steps` : _cfgDlg.mode}</span>
+      <button class="btn sm" onclick="initBtnCfg('${id}', ${_cfgDlg.btnNum}, ${_cfgDlg.eventCode});renderTab()">Reset</button>
+      <button class="btn sm primary" onclick="document.querySelector('.remote-cfg-pane').scrollIntoView({block:'nearest'})">Review &amp; save</button>
+    </div>` : '';
     return `<div class="holon remote-accordion-item expanded" id="remote-${id}">
       <div class="holon-header">
         <span class="name">${escapeHtml(s.name)}</span>
@@ -2922,6 +2840,10 @@ function remoteCardHtml(id, s) {
         ${!s.config?.reachable ? '<span class="badge red">unreachable</span>' : ''}
       </div>
       <div class="holon-body">
+        <p class="remote-guide">${inputs.some((input, i) => buttonEvents(input, i + 1).includes(evCodeFor(i + 1, SHORT_RELEASE)))
+          ? 'Drop on <strong>press (release)</strong> for one step per tap.'
+          : 'Drop on an event to assign a scene.'} Drop again to build a loop. Save when ready.</p>
+        ${preview}
         <div class="remote-grid">${buttons}</div>
         ${cfgPane}
       </div>
@@ -2929,8 +2851,11 @@ function remoteCardHtml(id, s) {
 }
 
 function selectRemote(id) {
+  if (_expandedRemotes?.has(String(id))) return;
+  if (_buttonDropSaving || (_cfgDlg?.dirty && !confirm('Discard the unsaved assignment?'))) return;
   _expandedRemotes = new Set([String(id)]);
   saveExpandedRemotes();
+  document.querySelector('.split-right')?.scrollTo(0, 0);
   renderTab();
 }
 
@@ -3011,60 +2936,6 @@ function sequenceScenesForRoom(sceneIds, gid) {
   return ids;
 }
 
-// dropSceneOnCycleStep: called when a scene is dropped onto a specific cycle step row.
-// Inserts the scene at the given position in the cycle, or appends if at the end.
-async function dropSceneOnCycleStep(remoteId, btnNum, sceneId, cycleIdx, eventCode) {
-  const evCode = eventCode != null ? eventCode : evCodeFor(btnNum, SHORT_RELEASE);
-  const s = state.sensors[remoteId];
-  const btnName = BUTTON_NAMES[btnNum] || `Button ${btnNum}`;
-  const evLabel = EVENT_NAMES[evTypeOf(evCode)] || `event ${evTypeOf(evCode)}`;
-
-  // If a sequence was dropped, insert all its scenes at the given position
-  if (sceneId.startsWith('_seq_')) {
-    const seq = getSequence(sceneId);
-    if (!seq || !seq.sceneIds?.length) return false;
-    const existing = getButtonConfig(remoteId, btnNum, evCode);
-    if (existing?.mode === 'cycle' && existing.sceneIds) {
-      // Insert all sequence scenes at the cycle position
-      const groupId = existing.groupId || _selectedRoom;
-      const steps = sequenceScenesForRoom(seq.sceneIds, groupId);
-      if (!steps) return false;
-      const newIds = [...existing.sceneIds];
-      const additions = steps.filter(id => !newIds.includes(id));
-      if (!additions.length) return false;
-      newIds.splice(cycleIdx, 0, ...additions);
-      await cleanupButtonConfig(remoteId, btnNum, evCode);
-      const config = await saveButtonCycle(remoteId, btnNum, evCode, groupId, newIds, s, `${btnName} ${evLabel}`);
-      if (config) saveButtonConfigLocal(remoteId, btnNum, config, evCode);
-      await loadState();
-      return true;
-    }
-    // No existing cycle — assign the whole sequence as a new cycle
-    return dropSceneOnButton(remoteId, btnNum, sceneId, evCode);
-  }
-
-  const existing = getButtonConfig(remoteId, btnNum, evCode);
-
-  if (existing?.mode === 'cycle' && existing.sceneIds) {
-    if (existing.sceneIds.includes(sceneId)) return false;
-    // Insert at specific position or append
-    if (cycleIdx >= existing.sceneIds.length) {
-      existing.sceneIds.push(sceneId);
-    } else {
-      existing.sceneIds.splice(cycleIdx, 0, sceneId);
-    }
-    const groupId = existing.groupId || _selectedRoom;
-    await cleanupButtonConfig(remoteId, btnNum, evCode);
-    const config = await saveButtonCycle(remoteId, btnNum, evCode, groupId, existing.sceneIds, s, `${btnName} ${evLabel}`);
-    if (config) saveButtonConfigLocal(remoteId, btnNum, config, evCode);
-  } else {
-    // No existing cycle config — fall through to normal drop
-    return dropSceneOnButton(remoteId, btnNum, sceneId, evCode);
-  }
-  await loadState();
-  return true;
-}
-
 // convertToCycle: deletes existing bridge rules for a button event so the button
 // is cleared and ready for scene drag-drop to build a proper cycle.
 async function convertToCycle(remoteId, btnNum, eventCode) {
@@ -3089,61 +2960,6 @@ async function convertToCycle(remoteId, btnNum, eventCode) {
   // Clear any local config for this event
   localStorage.removeItem(btnCfgKey(remoteId, btnNum, eventCode));
   await loadState();
-}
-
-// dropSceneOnButton: called when a scene card is dragged onto a remote button event.
-// First drop sets scene mode; subsequent drops convert to cycle mode.
-// eventCode specifies which press type (e.g. 1002=short_release, 4000=initial_press).
-async function dropSceneOnButton(remoteId, btnNum, sceneId, eventCode) {
-  const evCode = eventCode != null ? eventCode : evCodeFor(btnNum, SHORT_RELEASE);
-  const existing = getButtonConfig(remoteId, btnNum, evCode);
-  const s = state.sensors[remoteId];
-  const btnName = BUTTON_NAMES[btnNum] || `Button ${btnNum}`;
-  const evLabel = EVENT_NAMES[evTypeOf(evCode)] || `event ${evTypeOf(evCode)}`;
-
-  // If a sequence was dropped, assign the entire cycle at once
-  if (sceneId.startsWith('_seq_')) {
-    const seq = getSequence(sceneId);
-    if (!seq || !seq.sceneIds?.length) return false;
-    const groupId = _selectedRoom;
-    const steps = sequenceScenesForRoom(seq.sceneIds, groupId);
-    if (!steps) return false;
-    await cleanupButtonConfig(remoteId, btnNum, evCode);
-    const config = await saveButtonCycle(remoteId, btnNum, evCode, groupId, steps, s, `${btnName} ${evLabel}`);
-    if (config) saveButtonConfigLocal(remoteId, btnNum, config, evCode);
-    await loadState();
-    return true;
-  }
-
-  const sceneName = state.scenes?.[sceneId]?.name || sceneId;
-
-  if (!existing || existing.mode === 'toggle') {
-    // First drop: set to scene mode
-    await cleanupButtonConfig(remoteId, btnNum, evCode);
-    const config = await saveButtonScene(remoteId, btnNum, evCode, sceneId, s, `${btnName} ${evLabel}`);
-    if (config) saveButtonConfigLocal(remoteId, btnNum, config, evCode);
-  } else if (existing.mode === 'scene') {
-    // Second drop on a scene-mode event: convert to cycle mode
-    if (existing.sceneId === sceneId) return false; // same scene, no-op
-    const groupId = state.scenes?.[existing.sceneId]?.group || state.scenes?.[sceneId]?.group || _selectedRoom;
-    const sceneIds = [existing.sceneId, sceneId];
-    await cleanupButtonConfig(remoteId, btnNum, evCode);
-    const config = await saveButtonCycle(remoteId, btnNum, evCode, groupId, sceneIds, s, `${btnName} ${evLabel}`);
-    if (config) saveButtonConfigLocal(remoteId, btnNum, config, evCode);
-  } else if (existing.mode === 'cycle') {
-    // Additional drop on a cycle-mode event: append scene
-    if (existing.sceneIds?.includes(sceneId)) return false; // already in cycle
-    existing.sceneIds = existing.sceneIds || [];
-    existing.sceneIds.push(sceneId);
-    const groupId = existing.groupId || _selectedRoom;
-    await cleanupButtonConfig(remoteId, btnNum, evCode);
-    const config = await saveButtonCycle(remoteId, btnNum, evCode, groupId, existing.sceneIds, s, `${btnName} ${evLabel}`);
-    if (config) saveButtonConfigLocal(remoteId, btnNum, config, evCode);
-  } else {
-    return false;
-  }
-  await loadState();
-  return true;
 }
 
 function renderRemotes() {
@@ -3501,9 +3317,9 @@ function configSummaryHtml(cfg) {
 
 let _cfgDlg = null; // { sensorId, btnNum, eventCode, mode, sceneId }
 const CFG_MODE_DESCS = {
-  toggle: 'Short press toggles the selected group on or off.\nUses two rules that check the group\'s all_on state.',
-  scene: 'Short press recalls a single scene on its original group.',
-  cycle: 'Each press cycles to the next scene in the list. Uses a CLIPGenericStatus counter sensor to track position. After the last scene, it wraps back to the first.',
+  toggle: 'Alternate on and off using two rules that check whether all lights are on.',
+  scene: 'Recall the same scene in its original room each time. Pick another to replace it.',
+  cycle: 'Advance one scene per event, then loop to step 1. The bridge remembers the step between presses. No double-tap timing.',
 };
 
 // _inlineBtnCfg: which button event is loaded in the config pane. Only one
@@ -3517,30 +3333,33 @@ function initBtnCfg(sensorId, btnNum, eventCode, forceMode = null) {
   const s = state.sensors[sensorId];
   // Offer only the event types this button's hardware actually emits.
   const input = s.capabilities?.inputs?.[btnNum - 1];
-  const emitted = (input?.events || []).map(e => e.buttonevent);
-  const evTypes = emitted.length ? emitted : [0, 1, 2, 3, 4].map(et => evCodeFor(btnNum, et));
-  const defaultEv = emitted.includes(evCodeFor(btnNum, SHORT_RELEASE))
-    ? evCodeFor(btnNum, SHORT_RELEASE) : evTypes[0];
-  const evCode = eventCode != null ? eventCode
-    : (getButtonConfig(sensorId, btnNum)?.eventCode ?? defaultEv);
+  const evCode = eventCode ?? buttonEvents(input, btnNum)[0];
   const existing = getButtonConfig(sensorId, btnNum, evCode);
   _draftCycleScenes = [...(existing?.sceneIds || [])];
-  _cfgDlg = { sensorId, btnNum, eventCode: evCode, mode: forceMode || existing?.mode || 'toggle', sceneId: existing?.sceneId || '' };
+  const groupId = existing?.groupId || state.scenes?.[existing?.sceneId]?.group || _selectedRoom || '';
+  _cfgDlg = { sensorId: String(sensorId), btnNum, eventCode: evCode, groupId, mode: forceMode || existing?.mode || 'scene', sceneId: existing?.sceneId || '' };
   _inlineBtnCfg = { sensorId: String(sensorId), btnNum, eventCode: evCode };
 }
 
 // selectBtnEvent: event-row click - loads that event into the always-on
 // config pane at the bottom of the remote card.
 function selectBtnEvent(sensorId, btnNum, eventCode, forceMode = null) {
+  if (_buttonDropSaving) return;
+  if (_cfgDlg?.dirty) {
+    if (_cfgDlg.sensorId === String(sensorId) && _cfgDlg.btnNum === btnNum && _cfgDlg.eventCode === eventCode) {
+      document.querySelector('.remote-cfg-pane')?.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    if (!confirm('Discard the unsaved assignment?')) return;
+  }
   initBtnCfg(sensorId, btnNum, eventCode, forceMode);
   renderTab();
-  if (document.getElementById('cfg-mode')) onCfgModeChange();
+  document.querySelector('.remote-cfg-pane')?.scrollIntoView({ block: 'nearest' });
 }
 
 function openInlineBtnCfg(sensorId, btnNum, eventCode, forceMode = null) {
   initBtnCfg(sensorId, btnNum, eventCode, forceMode);
   renderTab();
-  if (document.getElementById('cfg-mode')) onCfgModeChange();
   document.querySelector('.remote-cfg-pane')?.scrollIntoView({ block: 'nearest' });
 }
 
@@ -3565,10 +3384,10 @@ function inlineBtnCfgHtml(sensorId, btnNum, inPane = false) {
   const existing = getButtonConfig(sensorId, btnNum, evCode);
   const scenes = state.scenes || {};
   const prevMode = _cfgDlg.mode;
-  const prevGroup = existing?.groupId || '';
-  const groupRadio = field => Object.entries(state.groups || {})
+  const prevGroup = _cfgDlg.groupId;
+  const groupRadio = () => Object.entries(state.groups || {})
     .filter(([_, g]) => g.type !== 'Entertainment')
-    .map(([gid, g]) => `<button type="button" class="mode-opt${String(gid) === String(prevGroup) ? ' selected' : ''}" data-gid="${gid}" role="radio" aria-checked="${String(gid) === String(prevGroup)}" onclick="cfgDlgSetGroup('${field}', '${gid}')">${escapeHtml(g.name)}</button>`).join('');
+    .map(([gid, g]) => `<button type="button" class="mode-opt${String(gid) === String(prevGroup) ? ' selected' : ''}" data-gid="${gid}" role="radio" aria-checked="${String(gid) === String(prevGroup)}" onclick="cfgDlgSetGroup('${gid}')">${escapeHtml(g.name)}</button>`).join('');
 
   const cycleListHtml = _draftCycleScenes.map((sid, i) => {
     const sname = scenes[sid]?.name || sid;
@@ -3583,16 +3402,22 @@ function inlineBtnCfgHtml(sensorId, btnNum, inPane = false) {
 
   const evName = EVENT_NAMES[evTypeOf(evCode)] || `event ${evCode}`;
   const btnName = BUTTON_NAMES[btnNum] || `Button ${btnNum}`;
+  const other = evTypeOf(evCode) === SHORT_RELEASE ? 0 : evTypeOf(evCode) === 0 ? SHORT_RELEASE : null;
+  const overlap = other != null && getRemoteRules(sensorId).some(r => r.status !== 'disabled' &&
+    r.conditions.some(c => c.address === `/sensors/${sensorId}/state/buttonevent` && Number(c.value) === evCodeFor(btnNum, other)));
   return `<div class="btn-cfg-inline">
-    <div class="form-row"><label>${escapeHtml(btnName)} - ${escapeHtml(evName)} - mode</label>
+    <div class="form-row"><label>${escapeHtml(btnName)} - ${escapeHtml(evName)}${_cfgDlg.dirty ? ' - Unsaved' : ''}</label>
+      ${overlap ? `<p class="remote-guide" style="color:var(--warn)">This button also has a ${EVENT_NAMES[other]} rule. A tap can trigger both. Saving here leaves that rule in place.</p>` : ''}
+      ${_cfgDlg.dirty && existing ? `<div class="remote-guide">Save replaces the ${existing.mode} assignment for this event only.</div>` : ''}
       <div class="mode-radio" role="radiogroup">
         <button type="button" class="mode-opt${prevMode==='toggle'?' selected':''}" data-mode="toggle" role="radio" aria-checked="${prevMode==='toggle'}" onclick="cfgDlgSetMode('toggle')">Toggle On/Off</button>
         <button type="button" class="mode-opt${prevMode==='scene'?' selected':''}" data-mode="scene" role="radio" aria-checked="${prevMode==='scene'}" onclick="cfgDlgSetMode('scene')">Recall Scene</button>
         <button type="button" class="mode-opt${prevMode==='cycle'?' selected':''}" data-mode="cycle" role="radio" aria-checked="${prevMode==='cycle'}" onclick="cfgDlgSetMode('cycle')">Cycle Scenes</button>
       </div>
-      <input type="hidden" id="cfg-mode" value="${prevMode}">
     </div>
-    <div class="mode-desc" id="cfg-mode-desc">${CFG_MODE_DESCS[prevMode] || ''}</div>
+    <div class="mode-desc">${CFG_MODE_DESCS[prevMode] || ''}
+      ${prevMode === 'cycle' && evTypeOf(evCode) !== SHORT_RELEASE ? 'For one step per tap, use press (release) if available.' : ''}
+    </div>
 
     <div id="cfg-scene-section" style="display:${prevMode === 'scene' ? '' : 'none'}">
       <div class="form-row"><label>Scene to Recall</label>
@@ -3611,17 +3436,15 @@ function inlineBtnCfgHtml(sensorId, btnNum, inPane = false) {
     <div class="dlg-error" id="cfg-error"></div>
     <div class="btn-actions" style="justify-content:flex-end;margin-top:6px;align-items:center">
       <div class="cfg-actions-group" id="cfg-toggle-section" style="display:${prevMode === 'toggle' ? 'flex' : 'none'}">
-        <div class="group-radio" role="radiogroup">${groupRadio('cfg-toggle-group')}</div>
-        <input type="hidden" id="cfg-toggle-group" value="${prevGroup}">
+        <div class="group-radio" role="radiogroup">${groupRadio()}</div>
       </div>
       <div class="cfg-actions-group" id="cfg-cycle-group-row" style="display:${prevMode === 'cycle' ? 'flex' : 'none'}">
-        <div class="group-radio" role="radiogroup">${groupRadio('cfg-cycle-group')}</div>
-        <input type="hidden" id="cfg-cycle-group" value="${prevGroup}">
+        <div class="group-radio" role="radiogroup">${groupRadio()}</div>
       </div>
       ${inPane
-        ? `<button class="btn sm" onclick="selectBtnEvent('${sensorId}', ${btnNum}, ${_cfgDlg.eventCode})">Reset</button>`
+        ? `<button class="btn sm" onclick="initBtnCfg('${sensorId}', ${btnNum}, ${evCode});renderTab()">Reset</button>`
         : `<button class="btn sm" onclick="closeInlineBtnCfg()">Cancel</button>`}
-      <button class="btn sm primary" onclick="saveButtonConfig('${sensorId}', ${btnNum})">Save</button>
+      <button class="btn sm primary" onclick="saveButtonConfig('${sensorId}', ${btnNum})">Save${prevMode === 'cycle' ? ` ${_draftCycleScenes.length} steps` : ''}</button>
     </div>
   </div>`;
 }
@@ -3634,6 +3457,7 @@ function cfgScenePickerHtml(mode) {
   const groups = state.groups || {};
   const byGroup = {};
   for (const [sid, sc] of Object.entries(scenes)) {
+    if (mode === 'cycle' && _cfgDlg.groupId && sc.group && String(sc.group) !== String(_cfgDlg.groupId)) continue;
     (byGroup[sc.group || ''] ||= []).push([sid, sc]);
   }
   const sections = Object.entries(byGroup)
@@ -3653,111 +3477,86 @@ function cfgScenePickerHtml(mode) {
 
 function cfgDlgPickScene(sid) {
   _cfgDlg.sceneId = sid;
-  document.querySelectorAll('#cfg-scene-picker .picker-card').forEach(el =>
-    el.classList.toggle('selected', el.dataset.sid === sid));
+  _cfgDlg.groupId = state.scenes[sid].group || _selectedRoom;
+  _draftCycleScenes = [sid];
+  refreshButtonDraft();
 }
 
 function cycleAddSceneById(sid) {
   if (_draftCycleScenes.includes(sid)) return;
   _draftCycleScenes.push(sid);
-  refreshCycleList(_cfgDlg.sensorId, _cfgDlg.btnNum);
-  const picker = document.getElementById('cfg-cycle-picker');
-  if (picker) picker.innerHTML = cfgScenePickerHtml('cycle');
+  refreshButtonDraft();
 }
 
 function cfgDlgSetMode(mode) {
-  document.getElementById('cfg-mode').value = mode;
+  if (mode === _cfgDlg.mode) return;
+  if (mode === 'cycle' && !_draftCycleScenes.length && _cfgDlg.sceneId) _draftCycleScenes.push(_cfgDlg.sceneId);
+  if (mode === 'scene' && _draftCycleScenes.length) _cfgDlg.sceneId = _draftCycleScenes[0];
   _cfgDlg.mode = mode;
-  document.querySelectorAll('.mode-radio .mode-opt').forEach(el => {
-    const on = el.dataset.mode === mode;
-    el.classList.toggle('selected', on);
-    el.setAttribute('aria-checked', on);
-  });
-  onCfgModeChange();
+  refreshButtonDraft();
 }
 
-function cfgDlgSetGroup(field, gid) {
-  document.getElementById(field).value = gid;
-  const radio = document.getElementById(field).previousElementSibling;
-  radio?.querySelectorAll('.mode-opt').forEach(el => {
-    const on = el.dataset.gid === String(gid);
-    el.classList.toggle('selected', on);
-    el.setAttribute('aria-checked', on);
-  });
+function cfgDlgSetGroup(gid) {
+  _cfgDlg.groupId = gid;
+  refreshButtonDraft();
 }
 
-function onCfgModeChange() {
-  const mode = document.getElementById('cfg-mode').value;
-  document.getElementById('cfg-toggle-section').style.display = mode === 'toggle' ? 'flex' : 'none';
-  document.getElementById('cfg-scene-section').style.display = mode === 'scene' ? '' : 'none';
-  document.getElementById('cfg-cycle-section').style.display = mode === 'cycle' ? '' : 'none';
-  document.getElementById('cfg-cycle-group-row').style.display = mode === 'cycle' ? 'flex' : 'none';
-  document.getElementById('cfg-mode-desc').textContent = CFG_MODE_DESCS[mode] || '';
+function refreshButtonDraft() {
+  _cfgDlg.dirty = true;
+  const picker = `#cfg-${_cfgDlg.mode}-picker .scene-picker`;
+  const top = document.querySelector(picker)?.scrollTop;
+  renderTab();
+  if (top && document.querySelector(picker)) document.querySelector(picker).scrollTop = top;
 }
 
 let _draftCycleScenes = [];
 function cycleRemoveScene(sensorId, btnNum, index) {
   _draftCycleScenes.splice(index, 1);
-  refreshCycleList(sensorId, btnNum);
+  refreshButtonDraft();
 }
 
 function cycleMoveScene(sensorId, btnNum, index, dir) {
   const newIndex = index + dir;
   if (newIndex < 0 || newIndex >= _draftCycleScenes.length) return;
   [_draftCycleScenes[index], _draftCycleScenes[newIndex]] = [_draftCycleScenes[newIndex], _draftCycleScenes[index]];
-  refreshCycleList(sensorId, btnNum);
-}
-
-function refreshCycleList(sensorId, btnNum) {
-  const scenes = state.scenes || {};
-  const ids = _draftCycleScenes;
-  const html = ids.length ? ids.map((sid, i) => {
-    const sname = scenes[sid]?.name || sid;
-    return `<div class="cycle-item" data-scene-id="${sid}">
-      <span class="cycle-num">${i + 1}</span>
-      <span class="cycle-name">${escapeHtml(sname)}</span>
-      <span class="cycle-up" tabindex="0" data-kb role="button" onclick="cycleMoveScene('${sensorId}', ${btnNum}, ${i}, -1)">\u2191</span>
-      <span class="cycle-down" tabindex="0" data-kb role="button" onclick="cycleMoveScene('${sensorId}', ${btnNum}, ${i}, 1)">\u2193</span>
-      <span class="cycle-remove" tabindex="0" data-kb role="button" onclick="cycleRemoveScene('${sensorId}', ${btnNum}, ${i})">\u00d7</span>
-    </div>`;
-  }).join('') : '<p class="muted">No scenes added yet.</p>';
-  document.getElementById('cfg-cycle-list').innerHTML = html;
+  refreshButtonDraft();
 }
 
 async function saveButtonConfig(sensorId, btnNum) {
-  const mode = document.getElementById('cfg-mode').value;
-  const eventCode = _cfgDlg?.eventCode ?? evCodeFor(btnNum, SHORT_RELEASE);
+  if (_buttonDropSaving) return;
+  const { mode, eventCode, groupId, sceneId } = _cfgDlg;
+  const steps = [..._draftCycleScenes];
   const err = msg => { document.getElementById('cfg-error').textContent = msg; };
   const s = state.sensors[sensorId];
   const btnName = BUTTON_NAMES[btnNum] || `Button ${btnNum}`;
-  if (mode === 'scene' && !_cfgDlg?.sceneId) { err('Pick a scene.'); return; }
+  if (mode === 'scene' && !state.scenes?.[sceneId]) return err('Pick a scene.');
+  if (mode !== 'scene' && !state.groups?.[groupId]) return err('Pick a room.');
   if (mode === 'cycle') {
-    if (!_draftCycleScenes.length) { err('Add at least one scene to the cycle list.'); return; }
-    const groupId = document.getElementById('cfg-cycle-group').value;
-    if (_draftCycleScenes.some(id => state.scenes?.[id]?.group && String(state.scenes[id].group) !== groupId)) {
+    if (steps.length < 2) return err('Pick at least two scenes or use Recall Scene.');
+    if (steps.some(id => !state.scenes?.[id] || (state.scenes[id].group && String(state.scenes[id].group) !== String(groupId)))) {
       err('All group scenes in a cycle must belong to the selected room.');
       return;
     }
   }
 
-  await cleanupButtonConfig(sensorId, btnNum, eventCode);
-
-  let config;
-  if (mode === 'toggle') {
-    const groupId = document.getElementById('cfg-toggle-group').value;
-    config = await saveButtonToggle(sensorId, btnNum, eventCode, groupId, s, btnName);
-  } else if (mode === 'scene') {
-    config = await saveButtonScene(sensorId, btnNum, eventCode, _cfgDlg.sceneId, s, btnName);
-  } else if (mode === 'cycle') {
-    const groupId = document.getElementById('cfg-cycle-group').value;
-    config = await saveButtonCycle(sensorId, btnNum, eventCode, groupId, _draftCycleScenes, s, btnName);
-  }
-
-  if (config) {
+  const target = `${s.name} ${btnName} ${EVENT_NAMES[evTypeOf(eventCode)] || eventCode}`;
+  _buttonDropSaving = true;
+  showToast(`Saving ${target}...`, 'saving');
+  try {
+    await cleanupButtonConfig(sensorId, btnNum, eventCode);
+    let config;
+    if (mode === 'toggle') config = await saveButtonToggle(sensorId, btnNum, eventCode, groupId, s, btnName);
+    if (mode === 'scene') config = await saveButtonScene(sensorId, btnNum, eventCode, sceneId, s, btnName);
+    if (mode === 'cycle') config = await saveButtonCycle(sensorId, btnNum, eventCode, groupId, steps, s, btnName);
     saveButtonConfigLocal(sensorId, btnNum, config, eventCode);
+    initBtnCfg(sensorId, btnNum, eventCode);
+    showToast(`Saved ${target}.`, 'done');
+  } catch (error) {
+    showToast(`Save failed for ${target}: ${error.message}`, 'error');
+  } finally {
+    _buttonDropSaving = false;
+    await loadState();
   }
-  initBtnCfg(sensorId, btnNum, eventCode);
-  loadState();
 }
 
 const HUE_V1_NAME_LIMIT = 32;
@@ -3879,7 +3678,7 @@ async function cleanupButtonConfig(sensorId, btnNum, eventCode) {
   const eventKey = btnCfgKey(sensorId, btnNum, eventCode);
   const legacyKey = btnCfgKey(sensorId, btnNum);
   const storedKey = (eventCode != null && localStorage.getItem(eventKey)) ? eventKey
-    : localStorage.getItem(legacyKey) ? legacyKey : null;
+    : (eventCode == null || eventCode === evCodeFor(btnNum, SHORT_RELEASE)) && localStorage.getItem(legacyKey) ? legacyKey : null;
   const persist = () => { if (storedKey) localStorage.setItem(storedKey, JSON.stringify(cfg)); };
   for (const rid of cfg.ruleIds || []) {
     await v1Delete(`rules/${rid}`);
@@ -3895,6 +3694,7 @@ async function cleanupButtonConfig(sensorId, btnNum, eventCode) {
 }
 
 async function clearButtonConfig(sensorId, btnNum, eventCode) {
+  if (_buttonDropSaving) return;
   const s = state.sensors[sensorId];
   const btnName = BUTTON_NAMES[btnNum] || `Button ${btnNum}`;
   const evLabel = eventCode != null ? ` ${EVENT_NAMES[evTypeOf(eventCode)] || ''}` : '';
@@ -3902,6 +3702,9 @@ async function clearButtonConfig(sensorId, btnNum, eventCode) {
   if (!cfg) return;
   if (!(await confirmDialog(`Clear configuration for ${s.name} ${btnName}${evLabel}? This deletes ${cfg.ruleIds?.length || 0} rule(s)${cfg.counterSensorId ? ' and 1 counter sensor' : ''}.`))) return;
   await cleanupButtonConfig(sensorId, btnNum, eventCode);
+  if (_cfgDlg?.sensorId === String(sensorId) && _cfgDlg.btnNum === btnNum && _cfgDlg.eventCode === eventCode) {
+    _inlineBtnCfg = _cfgDlg = null;
+  }
   loadState();
 }
 
