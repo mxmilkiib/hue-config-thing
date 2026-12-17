@@ -2641,6 +2641,31 @@ function describeAction(action, groups, lights, sensors, scenes) {
   return `${action.method} ${addr} ${JSON.stringify(body)}`;
 }
 
+// relTime/lastUsed: bridge switch sensors carry state.lastupdated (UTC, no
+// offset suffix) and state.buttonevent for the last press. Rendered as a
+// compact age with the decoded button + full local time in the title.
+function relTime(iso) {
+  const t = Date.parse(`${iso}Z`);
+  if (isNaN(t)) return '';
+  const s = Math.max(0, (Date.now() - t) / 1000);
+  if (s < 90) return `${Math.round(s)}s ago`;
+  const m = s / 60; if (m < 90) return `${Math.round(m)}m ago`;
+  const h = m / 60; if (h < 36) return `${Math.round(h)}h ago`;
+  const d = h / 24; if (d < 60) return `${Math.round(d)}d ago`;
+  return new Date(t).toLocaleDateString();
+}
+
+function lastUsed(s) {
+  const iso = s.state?.lastupdated;
+  if (!iso || iso === 'none') return null;
+  const ev = s.state?.buttonevent;
+  const desc = ev != null
+    ? `${BUTTON_NAMES[Math.floor(ev / 1000)] || `Button ${Math.floor(ev / 1000)}`} ${EVENT_NAMES[ev % 1000] || `event ${ev % 1000}`}`
+    : '';
+  const abs = new Date(Date.parse(`${iso}Z`)).toLocaleString();
+  return { rel: relTime(iso), desc, title: `${desc}${desc ? ' - ' : ''}${abs}` };
+}
+
 // renderRemoteAccordion: accordion-style remote list for the right panel.
 // Each remote is a summary header that expands inline to show its buttons.
 // Any number of remotes can be expanded at once; the first expands by default.
@@ -2672,8 +2697,9 @@ function renderRemoteAccordion() {
         .map(c => c.mode === 'cycle' && c.sceneIds?.length ? `cycle×${c.sceneIds.length}` : c.mode))];
       return modes.length ? `<span class="btn-sum-chip" title="Button ${btnNum}">${btnNum}:${modes.join('+')}</span>` : '';
     }).join('');
+    const lu = lastUsed(s);
     return `<div class="remote-tab${selected ? ' selected' : ''}" tabindex="0" data-kb role="button" draggable="true" data-remote-tab-id="${id}" onclick="selectRemote('${id}')">
-      <span class="rt-name">${escapeHtml(s.name)}</span>${!s.config?.reachable ? '<span class="badge red">unreachable</span>' : ''}${btnSumChips}${batteryBadge}
+      <span class="rt-name">${escapeHtml(s.name)}</span>${!s.config?.reachable ? '<span class="badge red">unreachable</span>' : ''}${btnSumChips}${batteryBadge}${lu ? `<span class="rt-last" title="${escapeHtml(lu.title)}">${lu.rel}</span>` : ''}
     </div>`;
   }).join('');
 
@@ -3150,8 +3176,7 @@ function renderRemote(id, s) {
   const battery = s.config?.battery;
   const batteryBadge = battery != null ?
     (battery > 50 ? '<span class="badge green">' : battery > 15 ? '<span class="badge amber">' : '<span class="badge red">') + `${battery}%</span>` : '';
-  const lastEvent = s.state?.buttonevent;
-  const lastUpdated = s.state?.lastupdated;
+  const lu = lastUsed(s);
 
   // Build button cards with events and actions
   const buttons = inputs.map((input, i) => {
@@ -3253,7 +3278,7 @@ function renderRemote(id, s) {
       ${batteryBadge}
       ${!s.config?.reachable ? '<span class="badge red">unreachable</span>' : ''}
       <div class="actions">
-        <span class="muted" style="font-size:10px">Last: ${lastEvent ?? 'none'} ${lastUpdated || ''}</span>
+        <span class="muted" style="font-size:10px"${lu ? ` title="${escapeHtml(lu.title)}"` : ''}>Last: ${lu ? `${escapeHtml(lu.desc)} ${lu.rel}` : 'never'}</span>
       </div>
     </div>
     <div class="holon-body">
