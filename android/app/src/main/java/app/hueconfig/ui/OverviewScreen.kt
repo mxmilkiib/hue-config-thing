@@ -277,18 +277,23 @@ private fun SceneArea(vm: HueViewModel, s: app.hueconfig.UiState, gid: String, m
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             for (e in entries) {
+                val target = (e as? SceneEntry.Bridge)?.defaultRoom ?: gid
                 SceneCard(
-                    e, s.lights,
+                    e, s.lights, s.groups, target, vm,
                     Modifier.widthIn(min = 148.dp).weight(1f),
-                    s.selectedScenes[gid] == e.id,
-                ) { vm.applyEntry(e, gid) }
+                    s.selectedScenes[target] == e.id,
+                ) { vm.applyEntry(e, target) }
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SceneCard(e: SceneEntry, lights: Map<String, HueLight>, mod: Modifier, selected: Boolean, onClick: () -> Unit) {
+private fun SceneCard(
+    e: SceneEntry, lights: Map<String, HueLight>, groups: Map<String, HueGroup>, target: String,
+    vm: HueViewModel, mod: Modifier, selected: Boolean, onClick: () -> Unit,
+) {
     val (kind, name, segments) = when (e) {
         is SceneEntry.Pal -> Triple("palette", e.palette.name,
             e.palette.colors.map { xyToRgb(it[0], it[1], 180) })
@@ -321,7 +326,25 @@ private fun SceneCard(e: SceneEntry, lights: Map<String, HueLight>, mod: Modifie
             Text(name, color = TextC, fontSize = 13.sp, fontWeight = FontWeight.Medium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Text(if (e is SceneEntry.Bridge) e.rooms else "Palette / Any room", color = TextDim, fontSize = 11.sp)
+        if (e is SceneEntry.Bridge && e.rooms.size > 1) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (room in e.rooms) {
+                    Text(
+                        groups[room]?.name ?: room, color = if (target == room) Accent else TextDim, fontSize = 12.sp,
+                        modifier = Modifier.background(if (room == e.defaultRoom) AccentSoft else Color.Transparent)
+                            .clickable { vm.setSceneRoom(e, room) }.padding(horizontal = 5.dp, vertical = 8.dp),
+                    )
+                }
+                if (e.defaultRoom != null) Text("Auto", color = TextDim, fontSize = 12.sp,
+                    modifier = Modifier.clickable { vm.setSceneRoom(e, null) }.padding(8.dp))
+            }
+        } else {
+            val label = if (e is SceneEntry.Bridge) {
+                val room = e.rooms.firstOrNull()
+                (groups[room]?.name ?: "Individual lights") + if (room != null && room != target) " / Copy on use" else ""
+            } else "Palette / Any room"
+            Text(label, color = TextDim, fontSize = 11.sp)
+        }
         Row(
             Modifier.fillMaxWidth().height(24.dp)
                 .padding(top = 3.dp).clip(RoundedCornerShape(2.dp))

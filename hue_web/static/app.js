@@ -113,7 +113,7 @@ function saveCache(s) {
 // offline fallback if the server is unreachable.
 // ─────────────────────────────────────────────────────────────
 const PERSISTED_KEY = k =>
-  k === 'hue_order_v1' || k === 'hue_expanded_remotes' || k === 'hue_sequences' ||
+  k === 'hue_order_v1' || k === 'hue_scene_rooms' || k === 'hue_expanded_remotes' || k === 'hue_sequences' ||
   k === 'hue_selected_remote' || k === 'hue_scenes_split' || k === 'hue_remotes_hidden' ||
   k.startsWith('btn_cfg_');
 const _lsSet = localStorage.setItem.bind(localStorage);
@@ -356,6 +356,7 @@ document.addEventListener('visibilitychange', () => {
 // Keyboard activation for clickable non-button elements marked data-kb.
 document.addEventListener('keydown', e => {
   if (e.key !== 'Enter' && e.key !== ' ') return;
+  if (e.target.closest?.('button')) return;
   const el = e.target.closest?.('[data-kb]');
   if (!el) return;
   e.preventDefault();
@@ -517,7 +518,8 @@ function stageDroppedScene(remoteId, btnNum, sceneId, eventCode, cycleIdx) {
   const incoming = sceneId.startsWith('_seq_') ? getSequence(sceneId)?.sceneIds : [sceneId];
   if (!incoming?.length) return showToast('This sequence has no scenes.', 'error');
   const group = (same && cfg.dirty && cfg.groupId) || (cfg?.mode === 'cycle' && cfg.groupId)
-    || state.scenes?.[cfg?.sceneId]?.group || state.scenes?.[prior[0]]?.group || _selectedRoom;
+    || state.scenes?.[cfg?.sceneId]?.group || state.scenes?.[prior[0]]?.group
+    || defaultSceneRoom(sceneId, sceneRoomDefaults()) || _selectedRoom;
   if (incoming.some(id => !state.scenes?.[id])) return showToast('Remotes need bridge scenes, not local palettes.', 'error');
   const seen = new Set(prior.map(id => sceneFamily(id)));
   const additions = [];
@@ -1352,7 +1354,28 @@ function roomVariant(id, gid, scenes = state.scenes) {
 function sceneRooms(id) {
   const key = sceneFamily(id);
   return [...new Set(Object.entries(state.scenes).filter(([sid, sc]) => sceneFamily(sid, sc) === key)
-    .map(([, sc]) => sc.group).filter(Boolean))];
+    .map(([, sc]) => String(sc.group)).filter(gid => state.groups?.[gid]))];
+}
+
+function sceneRoomDefaults() {
+  try { return JSON.parse(localStorage.getItem('hue_scene_rooms')) || {}; }
+  catch { return {}; }
+}
+
+function defaultSceneRoom(id, defaults) {
+  const gid = defaults[sceneFamily(id)];
+  if (!gid) return null;
+  const rooms = sceneRooms(id);
+  return rooms.length > 1 && rooms.includes(gid) ? gid : null;
+}
+
+function setSceneRoom(id, gid) {
+  const defaults = sceneRoomDefaults();
+  const key = sceneFamily(id);
+  if (gid) defaults[key] = gid;
+  else delete defaults[key];
+  localStorage.setItem('hue_scene_rooms', JSON.stringify(defaults));
+  renderTab();
 }
 
 async function ensureRoomScene(id, gid) {
@@ -1406,6 +1429,7 @@ function renderScenes() {
   if (!gid) return '';
   const order = loadOrder();
   const savedSceneOrder = order.scenes_global;
+  const defaults = sceneRoomDefaults();
   const palIds = PALETTE_SCENES.map(p => p.id);
   const scenes = state.scenes || {};
   const animSceneIds = new Set(_rlAnimGroups.flatMap(g => g.sceneIds));
@@ -1453,7 +1477,10 @@ function renderScenes() {
     }
     if (animSceneIds.has(id)) return '';
     const s = scenes[id];
-    return s ? sceneCardForRoom(id, s, gid) : '';
+    if (!s) return '';
+    const pinned = defaultSceneRoom(id, defaults);
+    const variant = pinned ? roomVariant(id, pinned) : id;
+    return sceneCardForRoom(variant, scenes[variant], pinned || gid, !!pinned);
   }).join('');
   const animCards = _rlAnimGroups.map(g => animGroupCard(g, gid)).join('');
   const grid = `<div class="scene-grid" data-scene-grid="global">${cards}</div>`;
@@ -1758,17 +1785,24 @@ async function applyPalette(palId, gid) {
 // Shows the scene's lightstate colors as a bar, a 1px separator, the name,
 // and the category label + animate toggle. Clicking recalls the scene to
 // the room (applies lightstates to matching lights).
-function sceneCardForRoom(id, s, gid) {
+function sceneCardForRoom(id, s, gid, pinned) {
   const kind = classifyScene(id, s);
   const rooms = sceneRooms(id);
-  const labels = rooms.map(room => `<span${String(room) === String(gid) ? ' class="here"' : ''}>${escapeHtml(state.groups[room]?.name || `Group ${room}`)}</span>`);
+  const labels = rooms.map(room => {
+    const name = escapeHtml(state.groups[room].name);
+    const active = room === String(gid);
+    if (rooms.length === 1) return `<span class="${active ? 'here' : ''}">${name}</span>`;
+    return `<button type="button" class="scene-room${active ? ' here' : ''}" aria-pressed="${pinned && active}"
+      title="Make ${name} the default for this scene" onclick="event.stopPropagation();setSceneRoom('${id}','${room}')">${name}</button>`;
+  });
+  if (pinned) labels.push(`<button type="button" class="scene-room" title="Follow the main room selector" onclick="event.stopPropagation();setSceneRoom('${id}',null)">Auto</button>`);
   const copy = s.group && String(s.group) !== String(gid);
   const animKey = `scene_${id}_${gid}`;
   const isAnim = !!_animations[animKey];
   const selected = _selectedScenes[gid] === id;
   return `<div class="scene-card draggable kind-${kind}${selected?' selected':''}" draggable="true" data-scene-id="${id}" tabindex="0" data-kb role="button" onclick="recallSceneToRoom('${id}','${gid}')">
     <span class="name" title="${escapeHtml(s.name||'?')}"><span class="kind-dot"></span><span class="name-text">${escapeHtml(s.name || '?')}</span></span>
-    <div class="scene-rooms">${labels.join(' · ') || 'Individual lights'}</div>
+    <div class="scene-rooms">${labels.join('') || 'Individual lights'}</div>
     ${sceneColors(s)}
     ${copy ? `<span class="scene-copy">Copy to ${escapeHtml(state.groups[gid].name)} on use</span>` : ''}
     <div class="meta">
@@ -1880,7 +1914,7 @@ function editSceneLights(sceneId) {
     </div>`;
   }).join('');
   showDialog(`
-    <h2>Edit lightstates — ${escapeHtml(s.name || sceneId)}</h2>
+    <h2>Edit lightstates - ${escapeHtml(s.name || sceneId)}${s.group ? ` / ${escapeHtml(state.groups[s.group]?.name || s.group)}` : ''}</h2>
     <p class="muted" style="margin-bottom:10px">Writes to the scene stored on the bridge; the room's current state is not touched.</p>
     <div class="se-list">${rows}</div>
     <div class="actions">

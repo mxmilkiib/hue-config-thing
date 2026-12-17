@@ -189,6 +189,10 @@ input[type=range] { padding: 0; border: none; background: none; }
 .scene-card .name .name-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .scene-rooms, .scene-copy { font-size: 10px; line-height: 1.35; color: var(--text-dim); overflow-wrap: anywhere; }
 .scene-rooms .here { color: var(--success); font-weight: 600; }
+.scene-rooms { display: flex; flex-wrap: wrap; gap: 3px; }
+.scene-room { font: inherit; color: inherit; cursor: pointer; background: var(--surface); border: 1px solid transparent; border-radius: var(--radius); padding: 3px 5px; max-width: 100%; overflow-wrap: anywhere; }
+.scene-room:hover, .scene-room:focus-visible { border-color: var(--accent); color: var(--text); }
+.scene-room[aria-pressed=true] { border-color: var(--success); }
 .scene-copy { color: var(--accent); }
 .kind-dot { width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0; }
 .kind-palette .kind-dot { background: #4ecdc4; }

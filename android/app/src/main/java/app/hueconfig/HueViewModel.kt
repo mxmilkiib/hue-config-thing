@@ -89,7 +89,10 @@ fun HueScene.family(id: String) = if (name in BUILTIN_SCENES) "builtin:$name" el
 sealed interface SceneEntry {
     val id: String
     data class Pal(val palette: Palette) : SceneEntry { override val id get() = palette.id }
-    data class Bridge(override val id: String, val scene: HueScene, val kind: String, val rooms: String) : SceneEntry
+    data class Bridge(
+        override val id: String, val scene: HueScene, val kind: String,
+        val rooms: List<String>, val defaultRoom: String?,
+    ) : SceneEntry
 }
 
 // One extractable color per scene lightstate for the fallback apply.
@@ -107,6 +110,7 @@ data class UiState(
     val sensors: Map<String, HueSensor> = emptyMap(),
     val rules: Map<String, JsonObject> = emptyMap(),
     val selectedRoom: String? = null,
+    val sceneRooms: Map<String, String> = emptyMap(),
     val selectedScenes: Map<String, String> = emptyMap(),
     val lastRefresh: String = "",
     val lightstatesLoaded: Boolean = false,
@@ -117,7 +121,13 @@ class HueViewModel(app: Application) : AndroidViewModel(app) {
     private var client = HueClient(config)
     private val json = Json { ignoreUnknownKeys = true }
 
-    private val _ui = MutableStateFlow(UiState(configured = config.isComplete, showSetup = !config.isComplete))
+    private val roomPrefs get() = getApplication<Application>().getSharedPreferences("scene_rooms_${config.bridgeIp}", 0)
+    private fun roomDefaults() = roomPrefs.all.mapNotNull { (key, value) ->
+        (value as? String)?.let { key to it }
+    }.toMap()
+    private val _ui = MutableStateFlow(UiState(
+        configured = config.isComplete, showSetup = !config.isComplete, sceneRooms = roomDefaults(),
+    ))
     val ui: StateFlow<UiState> = _ui
 
     private val cache = SnapshotCache(app)
@@ -145,7 +155,7 @@ class HueViewModel(app: Application) : AndroidViewModel(app) {
 
     fun saveConfig() {
         client = HueClient(config)
-        set { copy(configured = true, showSetup = false) }
+        set { copy(configured = true, showSetup = false, sceneRooms = roomDefaults()) }
         refresh()
     }
 
@@ -292,6 +302,12 @@ class HueViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectRoom(gid: String) = set { copy(selectedRoom = gid) }
 
+    fun setSceneRoom(entry: SceneEntry.Bridge, gid: String?) {
+        val key = entry.scene.family(entry.id)
+        roomPrefs.edit().putString(key, gid).apply()
+        set { copy(sceneRooms = roomDefaults()) }
+    }
+
     // ── Scenes ─────────────────────────────────────────────────
     private fun classify(id: String, s: HueScene): String = when {
         id.startsWith("_pal_") -> "palette"
@@ -345,15 +361,14 @@ class HueViewModel(app: Application) : AndroidViewModel(app) {
         val builtin = mutableListOf<SceneEntry>()
         val other = mutableListOf<SceneEntry>()
         val families = scenes.entries.groupBy { it.value.family(it.key) }
-        for (variants in families.values) {
-            val (sid, s) = variants.firstOrNull { it.value.group == gid }
+        for ((key, variants) in families) {
+            val rooms = variants.mapNotNull { it.value.group }.distinct().filter { it in _ui.value.groups }
+            val pinned = _ui.value.sceneRooms[key]?.takeIf { rooms.size > 1 && it in rooms }
+            val (sid, s) = variants.firstOrNull { it.value.group == (pinned ?: gid) }
                 ?: variants.firstOrNull { it.key == it.value.rootId(it.key) } ?: variants.first()
             val kind = classify(sid, s)
             if (kind == "he-effect") continue
-            val rooms = variants.mapNotNull { it.value.group }.distinct()
-                .joinToString(" / ") { _ui.value.groups[it]?.name ?: it }
-            val copyHint = if (s.group != null && s.group != gid) " / Copy on use" else ""
-            val entry = SceneEntry.Bridge(sid, s, kind, rooms.ifEmpty { "Individual lights" } + copyHint)
+            val entry = SceneEntry.Bridge(sid, s, kind, rooms, pinned)
             if (kind == "builtin") builtin.add(entry) else other.add(entry)
         }
         return builtin + other + PALETTE_SCENES.map { SceneEntry.Pal(it) }
