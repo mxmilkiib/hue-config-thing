@@ -910,16 +910,6 @@ function classifyScene(id, s) {
   return 'custom';
 }
 
-// KIND_LABELS: display text shown in each scene card's meta row.
-const KIND_LABELS = {
-  'palette': 'Local Scene',
-  'builtin': 'Hue Scene',
-  'he-effect': 'HE Effect',
-  'he-anim': 'Animation',
-  'custom': 'Bridge Scene',
-  'sequence': 'Sequence',
-};
-
 // ─────────────────────────────────────────────────────────────
 // Sequence cards: reusable named chains of scenes/palettes stored in
 // localStorage. A Sequence of Bridge Scenes from the selected Room can be
@@ -1091,15 +1081,12 @@ function animGroupCard(group, gid) {
     if (!s) return '';
     const colors = sceneColors(s);
     return `<div class="scene-card kind-he-anim" style="min-width:100px" tabindex="0" data-kb role="button" onclick="event.stopPropagation(); recallSceneToRoom('${sid}','${gid}')">
-      <span class="kind-label"><span class="kind-dot"></span><span>Animation</span></span>
+      <span class="name" title="${escapeHtml(s.name||sid)}"><span class="kind-dot"></span><span class="name-text">${i + 1}. ${escapeHtml(s.name || sid)}</span></span>
       ${colors}
-      <div class="separator"></div>
-      <span class="name" title="${escapeHtml(s.name||sid)}">${i + 1}. ${escapeHtml(s.name || sid)}</span>
       <div class="meta"><span class="muted">Step ${i + 1}/${group.sceneIds.length}</span></div>
     </div>`;
   }).join('');
   return `<div class="anim-group${isPlaying ? ' playing' : ''}" id="anim-group-${group.id}" tabindex="0" data-kb role="button" onclick="toggleAnimGroup('${group.id}', '${gid}')">
-    <span class="kind-label" style="font-size:9px;color:var(--text-dim);font-weight:600;text-transform:uppercase;letter-spacing:0.3px;margin-bottom:2px;display:flex;align-items:center;gap:0"><span class="kind-dot" style="background:#f6b26b"></span><span style="margin-left:6px">Animation</span></span>
     ${animGroupColors(group)}
     <div class="anim-sep"></div>
     <span class="anim-name" title="${escapeHtml(group.name)}">${escapeHtml(group.name)}</span>
@@ -1357,9 +1344,8 @@ function sceneCardForPalette(p, gid) {
   const selected = _selectedScenes[gid] === p.id;
   const kind = 'palette';
   return `<div class="scene-card draggable kind-${kind}${selected?' selected':''}" draggable="true" data-scene-id="${p.id}" tabindex="0" data-kb role="button" onclick="applyPalette('${p.id}','${gid}')">
-    <span class="kind-label"><span class="kind-dot"></span><span>${KIND_LABELS[kind]}</span></span>
+    <span class="name" title="${escapeHtml(p.name)}"><span class="kind-dot"></span><span class="name-text">${escapeHtml(p.name)}</span></span>
     <div class="colors">${segs}</div>
-    <span class="name" title="${escapeHtml(p.name)}">${escapeHtml(p.name)}</span>
     <div class="meta">
       <button type="button" class="cycle-toggle${isAnim?' on':''}" aria-pressed="${isAnim}" onclick="event.stopPropagation(); toggleAnimation('${animKey}','pal','${p.id}','${gid}')" title="${isAnim?'Stop':'Start'} browser colour cycle (every 2s) - runs in this tab only, stops when it closes">&#x21BB; Cycle</button>
     </div>
@@ -1407,10 +1393,10 @@ function sceneCardForSequence(seq, gid) {
   const selected = _selectedScenes[gid] === seq.id;
   const stepCount = (seq.sceneIds || []).length;
   return `<div class="scene-card draggable kind-${kind}${selected?' selected':''}" draggable="true" data-scene-id="${seq.id}" tabindex="0" data-kb role="button" onclick="applySequence('${seq.id}','${gid}')">
-    <span class="kind-label"><span class="kind-dot"></span><span>${KIND_LABELS[kind]} &middot; ${stepCount} steps</span></span>
+    <span class="name" title="${escapeHtml(seq.name)}"><span class="kind-dot"></span><span class="name-text">${escapeHtml(seq.name)}</span></span>
     <div class="colors">${segs}</div>
-    <span class="name" title="${escapeHtml(seq.name)}">${escapeHtml(seq.name)}</span>
     <div class="meta">
+      <span class="muted">${stepCount} steps</span>
       <button class="btn sm" style="padding:1px 6px;font-size:9px" onclick="event.stopPropagation(); editSequence('${seq.id}')">Edit</button>
       <button class="btn sm danger" style="padding:1px 6px;font-size:9px;margin-left:auto" onclick="event.stopPropagation(); deleteSequencePrompt('${seq.id}')">Del</button>
     </div>
@@ -1650,9 +1636,8 @@ function sceneCardForRoom(id, s, gid) {
   const isAnim = !!_animations[animKey];
   const selected = _selectedScenes[gid] === id;
   return `<div class="scene-card draggable kind-${kind}${selected?' selected':''}" draggable="true" data-scene-id="${id}" tabindex="0" data-kb role="button" onclick="recallSceneToRoom('${id}','${gid}')">
-    <span class="kind-label"><span class="kind-dot"></span><span>${KIND_LABELS[kind] || 'Scene'}</span></span>
+    <span class="name" title="${escapeHtml(s.name||'?')}"><span class="kind-dot"></span><span class="name-text">${escapeHtml(s.name || '?')}</span></span>
     ${sceneColors(displayScene)}
-    <span class="name" title="${escapeHtml(s.name||'?')}">${escapeHtml(s.name || '?')}</span>
     <div class="meta">
       <button type="button" class="edit-toggle" onclick="event.stopPropagation(); editSceneLights('${id}')" title="Edit stored per-light states">Edit</button>
       <button type="button" class="cycle-toggle${isAnim?' on':''}" aria-pressed="${isAnim}" onclick="event.stopPropagation(); toggleAnimation('${animKey}','scene','${id}','${gid}')" title="${isAnim?'Stop':'Start'} browser colour cycle (every 2s) - runs in this tab only, stops when it closes">&#x21BB; Cycle</button>
@@ -1988,7 +1973,7 @@ function onBriCommit(id, val) {
 function sceneColors(s) {
   const ls = s.lightstates || {};
   const entries = Object.entries(ls);
-  if (!entries.length) return '';
+  if (!entries.length) return '<div class="colors"></div>';
   const segs = entries.slice(0, 12).map(([lid, st]) => {
     if (st.on === false) return `<div class="seg off" title="${escapeHtml(state.lights?.[lid]?.name||lid)}: off"></div>`;
     const bri = st.bri || 254;
@@ -2435,8 +2420,8 @@ function sceneCardFull(id, s, rlSceneRefs) {
     owner !== 'groupscene' && owner !== 'lightscene' ? `<span class="badge blue">${owner}</span>` :
     `<span class="badge gray">${owner}</span>`;
   return `<div class="scene-card" tabindex="0" data-kb role="button" onclick="recallScene('${id}')">
+    <span class="name" title="${escapeHtml(s.name||'?')}"><span class="name-text">${escapeHtml(s.name || '?')}</span></span>
     ${sceneColors(s)}
-    <span class="name" title="${escapeHtml(s.name||'?')}">${escapeHtml(s.name || '?')}</span>
     <div class="meta">${ownerBadge}</div>
     <div style="display:flex;gap:4px;margin-top:2px" onclick="event.stopPropagation()">
       <button class="btn sm" onclick="recallScene('${id}')">Recall</button>
