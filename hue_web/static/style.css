@@ -395,8 +395,17 @@ input[type=range] { padding: 0; border: none; background: none; }
 .remote-panel .btn-cell { padding: 4px 6px; gap: 2px; }
 .remote-panel .btn-cell .event-row { padding: 3px 5px; min-height: 30px; font-size: 11px; }
 .remote-panel .btn-cell .btn-name { font-size: 13px; }
+.trigger-block { margin-top: 5px; background: var(--surface); border-radius: var(--radius); padding: 5px; }
+.trigger-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px; padding: 0 3px 4px; font-size: 11px; }
+.trigger-block.editing .trigger-heading strong { color: var(--accent); }
+.trigger-modes { display: flex; gap: 2px; }
+.trigger-modes button { background: transparent; color: var(--text-dim); border: 1px solid var(--border); font: inherit; border-radius: var(--radius); padding: 4px 7px; cursor: pointer; }
+.trigger-modes button:hover, .trigger-modes button[aria-pressed=true] { color: var(--accent); background: var(--accent-soft); border-color: var(--accent); }
+.advanced-events summary, .loop-note { font-size: 10px; color: var(--text-dim); padding: 6px 3px 3px; }
+.advanced-events summary { cursor: pointer; }
+.advanced-events summary:hover { color: var(--text); }
+.remote-panel .trigger-block .event-row.btn-drop-zone { grid-template-columns: 10px auto minmax(0, 1fr) auto; }
 .remote-panel .btn-cell .event-row .ev-label { white-space: normal; }
-.remote-panel .btn-cell .event-row[data-event-code$="002"] .ev-label { color: var(--text); font-weight: 600; }
 .remote-panel .btn-cell .event-row .mini-scene-card .name { font-size: 11px; }
 .remote-panel .event-row .drop-hint { font-size: 11px; color: var(--accent); }
 .remote-panel .event-row.drag-over { border: 1px dashed var(--accent); background: var(--surface); }

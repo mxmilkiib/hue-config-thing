@@ -156,6 +156,7 @@ async function hydrateFromServer() {
 const ORDER_KEY = 'hue_order_v1';
 let _selectedRoom = null; // currently selected room gid for scene/palette application
 let _expandedRemotes = null; // Set of expanded remote sensor ids; null = not yet initialized
+const advancedEvents = new Map();
 const EXPANDED_REMOTES_KEY = 'hue_expanded_remotes';
 function saveExpandedRemotes() {
   try { localStorage.setItem(EXPANDED_REMOTES_KEY, JSON.stringify([...(_expandedRemotes || [])])); } catch {}
@@ -2851,7 +2852,10 @@ function remoteCardHtml(id, s) {
 
         // Build a clean event → scene association table
         // Keep existing assignments visible even if capabilities omit them.
-        const eventRows = [];
+        const primary = [];
+        const advanced = [];
+        const key = `${id}-${btnNum}`;
+        let hasAdvancedAction = false;
         // Event rows are themselves the selector: click a row to load
         // that event into the always-on config pane. evSel marks the
         // currently edited row.
@@ -2867,6 +2871,7 @@ function remoteCardHtml(id, s) {
           if (!codes.includes(code) && (evChips.some(c => c.code === code) || detectButtonBehavior(id, code, rules))) codes.push(code);
         }
         codes.forEach(evCode => {
+            const eventRows = [];
             const evLabel = EVENT_NAMES[evTypeOf(evCode)] || `event ${evCode}`;
             const evRules = rules.filter(r => {
               const bc = r.conditions.find(c => c.address?.includes('/buttonevent'));
@@ -2876,36 +2881,46 @@ function remoteCardHtml(id, s) {
             const draft = evCode === selEv && _cfgDlg.dirty;
             const cfg = draft ? _cfgDlg : getButtonConfig(id, btnNum, evCode);
             const behavior = draft ? { ...cfg, sceneIds: _draftCycleScenes } : cfg;
+            const custom = hasRules && !cfg;
+            const controls = custom ? '' : ['scene', 'cycle', 'toggle'].map(mode => {
+              const label = { scene: 'Single', cycle: 'Cycle', toggle: 'Toggle' }[mode];
+              return `<button type="button" aria-pressed="${behavior?.mode === mode}"
+                onclick="chooseEventMode('${id}',${btnNum},${evCode},'${mode}')">${label}</button>`;
+            }).join('');
+            eventRows.push(`<div class="trigger-block${evCode === selEv ? ' editing' : ''}">
+              <div class="trigger-heading"><strong>${evLabel}</strong>
+              <div class="trigger-modes" role="group" aria-label="${btnName} ${evLabel}">${controls}</div></div>`);
 
             if (behavior?.mode === 'cycle') {
               behavior.sceneIds.forEach((sid, idx) => {
                 const mc = miniSceneCard(sid);
                 eventRows.push(`<div ${evSel(evCode, true)} ${evClick(evCode, 'cycle')} data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}" data-cycle-idx="${idx}">
                   <span class="dot on"></span>
-                  <span class="ev-label">${evLabel}</span>
+                  <span class="ev-label">Step ${idx + 1}</span>
                   ${mc || `<span class="pill">${scenes[sid]?.name || sid}</span>`}
                   <span class="drop-hint">Insert before ${idx + 1}</span>
                 </div>`);
               });
               eventRows.push(`<div ${evSel(evCode)} ${evClick(evCode, 'cycle')} data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}" data-cycle-idx="${behavior.sceneIds.length}">
                 <span class="dot off"></span>
-                <span class="ev-label muted">${evLabel}</span>
-                <span></span><span class="drop-hint">+ Step ${behavior.sceneIds.length + 1}</span>
+                <span class="ev-label muted">Step ${behavior.sceneIds.length + 1}</span>
+                <span></span><span class="drop-hint">+ Add or drop scene</span>
               </div>`);
+              if (behavior.sceneIds.length > 1) eventRows.push('<div class="loop-note">After the last step, return to step 1</div>');
             } else if (behavior?.mode === 'scene' && behavior.sceneId) {
               const mc = miniSceneCard(behavior.sceneId);
-              eventRows.push(`<div ${evSel(evCode, true)} ${evClick(evCode)} data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}" data-cycle-idx="1">
+              eventRows.push(`<div ${evSel(evCode, true)} ${evClick(evCode)} data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}">
                 <span class="dot on"></span>
-                <span class="ev-label">${evLabel}</span>
+                <span class="ev-label">Scene</span>
                 ${mc || `<span class="pill">${scenes[behavior.sceneId]?.name || behavior.sceneId}</span>`}
-                <span class="drop-hint">+ Start cycle</span>
+                <span class="drop-hint">Drop to replace</span>
               </div>`);
             } else if (behavior?.mode === 'toggle') {
               const group = state.groups?.[behavior.groupId]?.name || behavior.groupId || '';
               eventRows.push(`<div ${evSel(evCode, true)} ${evClick(evCode)} data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}">
                 <span class="dot on"></span>
-                <span class="ev-label">${evLabel}</span>
-                <span>Toggle ${escapeHtml(group)}</span>
+                <span class="ev-label">On / off</span>
+                <span>${escapeHtml(group)}</span>
                 <span class="drop-hint">Replace toggle</span>
               </div>`);
             } else if (hasRules && !draft) {
@@ -2913,18 +2928,21 @@ function remoteCardHtml(id, s) {
               const uniqueSceneIds = [...new Set(ruleSceneIds)];
               const acts = evRules.map(r => describeAction(r.actions?.[0] || {}, state.groups||{}, state.lights||{}, state.sensors||{}, state.scenes||{})).join('; ');
               eventRows.push(`<div class="event-row has-action" ${_cfgDlg?.dirty ? '' : moveAttrs} data-remote-id="${id}" data-event-code="${evCode}" role="button" tabindex="0" data-kb onclick="showButtonRules(${id}, ${evCode})">
-                <span class="dot on"></span><span class="ev-label">${evLabel}</span>
+                <span class="dot on"></span><span class="ev-label">Custom</span>
                 <span class="ev-swatch-row">${uniqueSceneIds.map(miniSceneCard).join('')}</span>
                 <span class="pill" title="${escapeHtml(acts)}">${evRules.length} custom rule${evRules.length === 1 ? '' : 's'}</span>
               </div>`);
             } else {
               eventRows.push(`<div ${evSel(evCode)} ${evClick(evCode)} data-empty data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}">
                 <span class="dot off"></span>
-                <span class="ev-label muted">${evLabel}</span>
-                <span class="ev-swatch empty"></span>
-                <span class="drop-hint" style="padding:0">Drag scene here</span>
+                <span class="ev-label muted">Empty</span>
+                <span></span><span class="drop-hint">Pick or drop scene</span>
               </div>`);
             }
+            eventRows.push('</div>');
+            const main = [SHORT_RELEASE, 4].includes(evTypeOf(evCode)) || codes.length === 1;
+            if (!main && (hasRules || cfg || evCode === selEv)) hasAdvancedAction = true;
+            (main ? primary : advanced).push(eventRows.join(''));
         });
 
         return `<div class="btn-cell">
@@ -2935,7 +2953,12 @@ function remoteCardHtml(id, s) {
               return `<span class="btn-cfg-badge" title="${EVENT_NAMES[c.et]} - on-bridge rules">${EVENT_SHORT[c.et]}·${lbl}<span class="cfg-clear" tabindex="0" data-kb role="button" onclick="event.stopPropagation();clearButtonConfig('${id}', ${btnNum}, ${c.code})" title="Clear">&times;</span></span>`;
             }).join('')}
           </div>
-          <div class="btn-events">${eventRows.join('')}</div>
+          <div class="btn-events">${primary.join('')}
+            ${advanced.length ? `<details class="advanced-events" ${(advancedEvents.get(key) ?? hasAdvancedAction) || !primary.length ? 'open' : ''}>
+              <summary onclick="advancedEvents.set('${key}', !this.parentElement.open)">Advanced events</summary>
+              ${advanced.join('')}
+            </details>` : ''}
+          </div>
         </div>`;
       }).join('');
 
@@ -2959,7 +2982,7 @@ function remoteCardHtml(id, s) {
       <div class="holon-body">
         <p class="remote-guide">${inputs.some((input, i) => buttonEvents(input, i + 1).includes(evCodeFor(i + 1, SHORT_RELEASE)))
           ? 'Drop on <strong>press (release)</strong> for one step per tap.'
-          : 'Drop on an event to assign a scene.'} Drop again to build a loop. Drag a <strong>grip</strong> to move the whole action to an empty event.</p>
+          : 'Drop on an event to assign a scene.'} Choose <strong>Cycle</strong> to keep the first scene and add steps. Drag a grip to move the whole action.</p>
         ${preview}
         <div class="remote-grid">${buttons}</div>
         ${cfgPane}
@@ -3440,6 +3463,17 @@ function initBtnCfg(sensorId, btnNum, eventCode, forceMode = null) {
   _inlineBtnCfg = { sensorId: String(sensorId), btnNum, eventCode: evCode };
 }
 
+function chooseEventMode(sensorId, btnNum, code, mode) {
+  if (_buttonDropSaving) return;
+  const same = _cfgDlg?.sensorId === sensorId && _cfgDlg.eventCode === code;
+  if (!same && _cfgDlg?.dirty && !confirm('Discard the unsaved assignment?')) return;
+  if (!same) initBtnCfg(sensorId, btnNum, code);
+  const changed = _cfgDlg.mode !== mode;
+  if (changed) cfgDlgSetMode(mode);
+  else renderTab();
+  if (!changed || mode === 'toggle') document.querySelector('.remote-cfg-pane')?.scrollIntoView({ block: 'nearest' });
+}
+
 // selectBtnEvent: event-row click - loads that event into the always-on
 // config pane at the bottom of the remote card.
 function selectBtnEvent(sensorId, btnNum, eventCode, forceMode = null) {
@@ -3509,9 +3543,9 @@ function inlineBtnCfgHtml(sensorId, btnNum, inPane = false) {
       ${overlap ? `<p class="remote-guide" style="color:var(--warn)">This button also has a ${EVENT_NAMES[other]} rule. A tap can trigger both. Saving here leaves that rule in place.</p>` : ''}
       ${_cfgDlg.dirty && existing ? `<div class="remote-guide">Save replaces the ${existing.mode} assignment for this event only.</div>` : ''}
       <div class="mode-radio" role="radiogroup">
-        <button type="button" class="mode-opt${prevMode==='toggle'?' selected':''}" data-mode="toggle" role="radio" aria-checked="${prevMode==='toggle'}" onclick="cfgDlgSetMode('toggle')">Toggle On/Off</button>
-        <button type="button" class="mode-opt${prevMode==='scene'?' selected':''}" data-mode="scene" role="radio" aria-checked="${prevMode==='scene'}" onclick="cfgDlgSetMode('scene')">Recall Scene</button>
-        <button type="button" class="mode-opt${prevMode==='cycle'?' selected':''}" data-mode="cycle" role="radio" aria-checked="${prevMode==='cycle'}" onclick="cfgDlgSetMode('cycle')">Cycle Scenes</button>
+        <button type="button" class="mode-opt${prevMode==='scene'?' selected':''}" data-mode="scene" role="radio" aria-checked="${prevMode==='scene'}" onclick="cfgDlgSetMode('scene')">Single</button>
+        <button type="button" class="mode-opt${prevMode==='cycle'?' selected':''}" data-mode="cycle" role="radio" aria-checked="${prevMode==='cycle'}" onclick="cfgDlgSetMode('cycle')">Cycle</button>
+        <button type="button" class="mode-opt${prevMode==='toggle'?' selected':''}" data-mode="toggle" role="radio" aria-checked="${prevMode==='toggle'}" onclick="cfgDlgSetMode('toggle')">Toggle</button>
       </div>
     </div>
     <div class="mode-desc">${CFG_MODE_DESCS[prevMode] || ''}

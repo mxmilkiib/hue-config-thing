@@ -263,6 +263,10 @@ private fun ButtonCell(
     vm: HueViewModel, s: UiState, sensorId: String, btnNum: Int, input: JsonObject, mod: Modifier,
 ) {
     val emitted = emittedCodes(input, btnNum)
+    val (primary, advanced) = emitted.partition { evTypeOf(it) == SHORT_RELEASE || evTypeOf(it) == 4 || emitted.size == 1 }
+    var expandAdvanced by rememberSaveable(sensorId, btnNum) {
+        mutableStateOf(primary.isEmpty() || advanced.any { eventRules(sensorId, it, s.rules).isNotEmpty() })
+    }
     var selEv by rememberSaveable(sensorId, btnNum) { mutableStateOf<Int?>(null) }
     val evCode = selEv ?: emitted.first()
     val cfg = vm.buttonConfig(sensorId, btnNum, evCode)
@@ -285,7 +289,13 @@ private fun ButtonCell(
         }
 
         // Event rows: emitted codes with rule counts and action summaries.
-        for (code in emitted) {
+        for (code in primary + advanced) {
+            if (code == advanced.firstOrNull()) {
+                SmallBtn(if (expandAdvanced) "Hide advanced events" else "Advanced events", TextDim) {
+                    expandAdvanced = !expandAdvanced
+                }
+            }
+            if (!expandAdvanced && code in advanced) continue
             val evRules = eventRules(sensorId, code, s.rules)
             val evCfg = vm.buttonConfig(sensorId, btnNum, code)
             Column(
@@ -396,7 +406,7 @@ private fun BtnCfgPane(
         }
         Text("Mode", color = TextDimmer, fontSize = 9.sp, modifier = Modifier.padding(top = 4.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            for ((m, label) in listOf("toggle" to "Toggle", "scene" to "Recall scene", "cycle" to "Cycle scenes")) {
+            for ((m, label) in listOf("scene" to "Single", "cycle" to "Cycle", "toggle" to "Toggle")) {
                 Chip(label, draft.mode == m) {
                     if (m == "cycle" && draft.cycleScenes.isEmpty()) draft.sceneId?.let { draft.cycleScenes.add(it) }
                     if (m == "scene" && draft.cycleScenes.isNotEmpty()) draft.sceneId = draft.cycleScenes.first()
