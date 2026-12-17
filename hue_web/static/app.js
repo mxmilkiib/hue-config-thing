@@ -512,21 +512,26 @@ function stageDroppedScene(remoteId, btnNum, sceneId, eventCode, cycleIdx) {
   const same = _cfgDlg?.sensorId === remoteId && _cfgDlg.btnNum === btnNum && _cfgDlg.eventCode === eventCode;
   if (!same && _cfgDlg?.dirty) return showToast('Save or reset the current assignment first.', 'error');
   const cfg = same ? _cfgDlg : getButtonConfig(remoteId, btnNum, eventCode);
-  const prior = cfg?.mode === 'cycle' ? (same ? _draftCycleScenes : cfg.sceneIds)
-    : cfg?.mode === 'scene' && cfg.sceneId ? [cfg.sceneId] : [];
+  const prior = cfg?.mode === 'cycle' ? (same ? _draftCycleScenes : cfg.sceneIds) : [];
   const incoming = sceneId.startsWith('_seq_') ? getSequence(sceneId)?.sceneIds : [sceneId];
   if (!incoming?.length) return showToast('This sequence has no scenes.', 'error');
-  const group = (cfg?.mode === 'cycle' && cfg.groupId) || state.scenes?.[prior[0]]?.group
-    || (sceneId.startsWith('_seq_') ? _selectedRoom : state.scenes?.[sceneId]?.group) || _selectedRoom;
-  const steps = sequenceScenesForRoom(incoming, group);
-  if (!steps) return;
-  const additions = [...new Set(steps)].filter(id => !prior.includes(id));
+  const group = (same && cfg.dirty && cfg.groupId) || (cfg?.mode === 'cycle' && cfg.groupId)
+    || state.scenes?.[cfg?.sceneId]?.group || state.scenes?.[prior[0]]?.group || _selectedRoom;
+  if (incoming.some(id => !state.scenes?.[id])) return showToast('Remotes need bridge scenes, not local palettes.', 'error');
+  const seen = new Set(prior.map(id => sceneFamily(id)));
+  const additions = [];
+  for (const id of incoming) {
+    const key = sceneFamily(id);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    additions.push(roomVariant(id, group) || id);
+  }
   if (!additions.length) return showToast('Already in this assignment.', 'idle');
   const ids = [...prior];
   ids.splice(cycleIdx ?? ids.length, 0, ...additions);
   if (!same) initBtnCfg(remoteId, btnNum, eventCode);
   _draftCycleScenes = ids;
-  Object.assign(_cfgDlg, { mode: ids.length > 1 ? 'cycle' : 'scene', sceneId: ids[0], groupId: group, dirty: true });
+  Object.assign(_cfgDlg, { mode: ids.length > 1 || cfg?.mode === 'cycle' ? 'cycle' : 'scene', sceneId: ids[0], groupId: group, dirty: true });
   renderTab();
 }
 
@@ -1272,6 +1277,9 @@ function renderRoomSelector() {
 
 function selectRoom(gid) {
   _selectedRoom = gid;
+  if (_cfgDlg && !_cfgDlg.dirty && !getButtonConfig(_cfgDlg.sensorId, _cfgDlg.btnNum, _cfgDlg.eventCode)) {
+    _cfgDlg.groupId = gid;
+  }
   renderTab();
 }
 
@@ -1318,19 +1326,74 @@ async function deleteHeEffectScenes() {
   showToast(`Deleted ${deleted} HE Effect scene(s).`, 'done');
 }
 
-// builtinSceneForRoom: finds the builtin scene variant that belongs to the
-// selected room. The bridge creates one GroupScene per room for each builtin
-// name (Relax, Read, etc.), so we match by name + group.
-function builtinSceneForRoom(name, gid) {
-  const scenes = state.scenes || {};
-  for (const [sid, s] of Object.entries(scenes)) {
-    if (s.name === name && String(s.group) === String(gid)) return sid;
+// Hue creates a GroupScene per room for builtins. Custom copies store the
+// original 16-character scene ID in v1 appdata, shared with Android.
+const ROOM_COPY_VERSION = 73;
+const pendingRoomCopies = new Map();
+
+function sceneRoot(id, scene) {
+  return Number(scene?.appdata?.version) === ROOM_COPY_VERSION && scene.appdata.data ? scene.appdata.data : id;
+}
+
+function sceneFamily(id, scene = state.scenes?.[id]) {
+  return BUILTIN_SCENES.has(scene?.name) ? `builtin:${scene.name}` : sceneRoot(id, scene);
+}
+
+function roomVariant(id, gid, scenes = state.scenes) {
+  const scene = state.scenes?.[id];
+  if (!scene) return null;
+  if (!scene.group || String(scene.group) === String(gid)) return id;
+  const key = sceneFamily(id);
+  return Object.keys(scenes).find(sid => String(scenes[sid].group) === String(gid)
+    && sceneFamily(sid, scenes[sid]) === key);
+}
+
+function sceneRooms(id) {
+  const key = sceneFamily(id);
+  return [...new Set(Object.entries(state.scenes).filter(([sid, sc]) => sceneFamily(sid, sc) === key)
+    .map(([, sc]) => sc.group).filter(Boolean))];
+}
+
+async function ensureRoomScene(id, gid) {
+  const scene = state.scenes?.[id];
+  if (!scene) throw new Error('Scene no longer available.');
+  const variant = roomVariant(id, gid);
+  if (variant) return variant;
+  const key = `${sceneFamily(id)}:${gid}`;
+  if (pendingRoomCopies.has(key)) return pendingRoomCopies.get(key);
+  const pending = copyRoomScene(id, scene, gid);
+  pendingRoomCopies.set(key, pending);
+  try { return await pending; } finally { pendingRoomCopies.delete(key); }
+}
+
+async function copyRoomScene(id, scene, gid) {
+  const group = state.groups?.[gid];
+  if (!group?.lights?.length) throw new Error('Pick a room with lights.');
+  // Another client may already have made this copy since the last snapshot.
+  const live = await api('/api/v1/scenes');
+  const existing = roomVariant(id, gid, live);
+  if (existing) {
+    state.scenes[existing] = await api(`/api/v1/scenes/${existing}`);
+    return existing;
   }
-  // Fallback: first scene with that name
-  for (const [sid, s] of Object.entries(scenes)) {
-    if (s.name === name) return sid;
-  }
-  return null;
+  const source = await api(`/api/v1/scenes/${id}`);
+  const stored = source.lightstates || {};
+  const steps = (source.lights?.length ? source.lights : Object.keys(stored)).map(lid => stored[lid]).filter(Boolean);
+  if (!steps.length) throw new Error(`No stored light settings for ${scene.name}.`);
+  // Keep shared lights exact; repeat the source pattern across the rest.
+  const lightstates = {};
+  group.lights.forEach((lid, i) => {
+    lightstates[lid] = { ...(stored[lid] || steps[i % steps.length]) };
+  });
+  const body = {
+    name: scene.name, type: 'GroupScene', group: String(gid), recycle: false, lightstates,
+    appdata: { version: ROOM_COPY_VERSION, data: sceneRoot(id, scene) },
+  };
+  const copyId = bridgePostId(await v1Post('scenes', body));
+  if (!copyId) throw new Error('Bridge did not return a scene ID.');
+  state.scenes[copyId] = { ...body, lights: [...group.lights] };
+  showToast(`Copied ${scene.name} to ${group.name}.`, 'done');
+  return copyId;
 }
 
 // renderScenes: builds a single global scene grid that applies to _selectedRoom.
@@ -1346,27 +1409,23 @@ function renderScenes() {
   const scenes = state.scenes || {};
   const animSceneIds = new Set(_rlAnimGroups.flatMap(g => g.sceneIds));
 
-  // Deduplicate builtin scenes: keep one per name, prefer the one matching gid
-  const seenBuiltinNames = new Set();
-  const dedupedBridgeIds = [];
+  // Keep one card per family, using the selected room's preview and edit target.
+  const families = new Map();
   for (const sid of Object.keys(scenes)) {
     if (animSceneIds.has(sid)) continue;
     const s = scenes[sid];
     const kind = classifyScene(sid, s);
     if (kind === 'he-effect') continue; // skip HE Effect scenes
-    if (kind === 'builtin') {
-      if (seenBuiltinNames.has(s.name)) continue;
-      seenBuiltinNames.add(s.name);
-      const roomMatch = builtinSceneForRoom(s.name, gid);
-      dedupedBridgeIds.push(roomMatch || sid);
-    } else {
-      dedupedBridgeIds.push(sid);
+    const key = sceneFamily(sid);
+    const current = scenes[families.get(key)];
+    if (!current || String(s.group) === String(gid) || (key === sid && String(current.group) !== String(gid))) {
+      families.set(key, sid);
     }
   }
   // Order: Hue (builtin) first, then Bridge Scene (custom), then Local Scene (palette)
   const builtinIds = [];
   const otherIds = [];
-  for (const id of dedupedBridgeIds) {
+  for (const id of families.values()) {
     const s = scenes[id];
     if (s && classifyScene(id, s) === 'builtin') builtinIds.push(id);
     else otherIds.push(id);
@@ -1377,20 +1436,7 @@ function renderScenes() {
   let orderedIds;
   if (savedSceneOrder) {
     const known = new Set(allIds);
-    // Filter saved order, but also check by name for builtin dedup
-    const orderedBuiltinNames = new Set();
-    orderedIds = savedSceneOrder.map(id => {
-      if (id.startsWith('_pal_') || id.startsWith('_seq_')) return known.has(id) ? id : null;
-      const s = scenes[id];
-      if (!s || classifyScene(id, s) === 'he-effect') return null;
-      if (classifyScene(id, s) === 'builtin') {
-        // Accept if this is the first builtin with this name in the list
-        if (orderedBuiltinNames.has(s.name)) return null;
-        orderedBuiltinNames.add(s.name);
-        return builtinSceneForRoom(s.name, gid);
-      }
-      return known.has(id) ? id : null;
-    }).filter(Boolean);
+    orderedIds = [...new Set(savedSceneOrder.map(id => known.has(id) ? id : families.get(sceneFamily(id))).filter(Boolean))];
     for (const id of allIds) if (!orderedIds.includes(id)) orderedIds.push(id);
   } else {
     orderedIds = allIds;
@@ -1435,6 +1481,7 @@ function sceneCardForPalette(p, gid) {
   const kind = 'palette';
   return `<div class="scene-card draggable kind-${kind}${selected?' selected':''}" draggable="true" data-scene-id="${p.id}" tabindex="0" data-kb role="button" onclick="applyPalette('${p.id}','${gid}')">
     <span class="name" title="${escapeHtml(p.name)}"><span class="kind-dot"></span><span class="name-text">${escapeHtml(p.name)}</span></span>
+    <span class="scene-rooms">Local palette · Any room</span>
     <div class="colors">${segs}</div>
     <div class="meta">
       <button type="button" class="cycle-toggle${isAnim?' on':''}" aria-pressed="${isAnim}" onclick="event.stopPropagation(); toggleAnimation('${animKey}','pal','${p.id}','${gid}')" title="${isAnim?'Stop':'Start'} browser colour cycle (every 2s) - runs in this tab only, stops when it closes">&#x21BB; Cycle</button>
@@ -1484,6 +1531,7 @@ function sceneCardForSequence(seq, gid) {
   const stepCount = (seq.sceneIds || []).length;
   return `<div class="scene-card draggable kind-${kind}${selected?' selected':''}" draggable="true" data-scene-id="${seq.id}" tabindex="0" data-kb role="button" onclick="applySequence('${seq.id}','${gid}')">
     <span class="name" title="${escapeHtml(seq.name)}"><span class="kind-dot"></span><span class="name-text">${escapeHtml(seq.name)}</span></span>
+    <span class="scene-rooms">Local sequence · Any room</span>
     <div class="colors">${segs}</div>
     <div class="meta">
       <span class="muted">${stepCount} steps</span>
@@ -1546,20 +1594,15 @@ function seqScenePickerHtml() {
   const scenes = state.scenes || {};
   const groups = state.groups || {};
   const byGroup = { '': PALETTE_SCENES.map(p => [p.id, { name: p.name }]) };
-  const seenBuiltin = new Set();
+  const seenFamilies = new Set();
   for (const [sid, sc] of Object.entries(scenes)) {
     const kind = classifyScene(sid, sc);
     if (kind === 'he-effect') continue;
-    if (kind === 'builtin') {
-      if (seenBuiltin.has(sc.name)) continue;
-      seenBuiltin.add(sc.name);
-      const roomId = _selectedRoom ? builtinSceneForRoom(sc.name, _selectedRoom) : null;
-      const useId = roomId || sid;
-      const useScene = scenes[useId] || sc;
-      (byGroup[useScene.group || ''] ||= []).push([useId, useScene]);
-      continue;
-    }
-    (byGroup[sc.group || ''] ||= []).push([sid, sc]);
+    const key = sceneFamily(sid);
+    if (seenFamilies.has(key)) continue;
+    seenFamilies.add(key);
+    const useId = roomVariant(sid, _selectedRoom) || sid;
+    (byGroup[scenes[useId].group || ''] ||= []).push([useId, scenes[useId]]);
   }
   const sections = Object.entries(byGroup)
     .filter(([, list]) => list.length)
@@ -1716,18 +1759,17 @@ async function applyPalette(palId, gid) {
 // the room (applies lightstates to matching lights).
 function sceneCardForRoom(id, s, gid) {
   const kind = classifyScene(id, s);
-  // For builtin scenes, use the room-matching variant for color preview
-  let displayScene = s;
-  if (kind === 'builtin' && BUILTIN_SCENES.has(s.name) && String(s.group) !== String(gid)) {
-    const roomSceneId = builtinSceneForRoom(s.name, gid);
-    if (roomSceneId) displayScene = state.scenes?.[roomSceneId] || s;
-  }
+  const rooms = sceneRooms(id);
+  const labels = rooms.map(room => `<span${String(room) === String(gid) ? ' class="here"' : ''}>${escapeHtml(state.groups[room]?.name || `Group ${room}`)}</span>`);
+  const copy = s.group && String(s.group) !== String(gid);
   const animKey = `scene_${id}_${gid}`;
   const isAnim = !!_animations[animKey];
   const selected = _selectedScenes[gid] === id;
   return `<div class="scene-card draggable kind-${kind}${selected?' selected':''}" draggable="true" data-scene-id="${id}" tabindex="0" data-kb role="button" onclick="recallSceneToRoom('${id}','${gid}')">
     <span class="name" title="${escapeHtml(s.name||'?')}"><span class="kind-dot"></span><span class="name-text">${escapeHtml(s.name || '?')}</span></span>
-    ${sceneColors(displayScene)}
+    <div class="scene-rooms">${labels.join(' · ') || 'Individual lights'}</div>
+    ${sceneColors(s)}
+    ${copy ? `<span class="scene-copy">Copy to ${escapeHtml(state.groups[gid].name)} on use</span>` : ''}
     <div class="meta">
       <button type="button" class="edit-toggle" onclick="event.stopPropagation(); editSceneLights('${id}')" title="Edit stored per-light states">Edit</button>
       <button type="button" class="cycle-toggle${isAnim?' on':''}" aria-pressed="${isAnim}" onclick="event.stopPropagation(); toggleAnimation('${animKey}','scene','${id}','${gid}')" title="${isAnim?'Stop':'Start'} browser colour cycle (every 2s) - runs in this tab only, stops when it closes">&#x21BB; Cycle</button>
@@ -1735,21 +1777,24 @@ function sceneCardForRoom(id, s, gid) {
   </div>`;
 }
 
-// recallSceneToRoom: applies a bridge scene's lightstates to a room's lights.
-// Unlike recallScene (which uses the scene's original group), this applies
-// lightstates to whichever lights in the target room have matching entries.
-// Updates local state optimistically and marks the scene as selected.
+// Recall a native room variant. Ungrouped scenes and animation frames use
+// matching lightstates or cycle colours across the room without saving copies.
 async function recallSceneToRoom(sceneId, gid) {
   let s = state.scenes[sceneId];
   if (!s) return;
-  // For builtin scenes, find the variant that belongs to the selected room.
-  // The bridge creates one GroupScene per room for each builtin name.
-  if (BUILTIN_SCENES.has(s.name) && String(s.group) !== String(gid)) {
-    const roomSceneId = builtinSceneForRoom(s.name, gid);
-    if (roomSceneId && roomSceneId !== sceneId) {
-      sceneId = roomSceneId;
+  // Animation playback must not create a permanent copy of every frame.
+  if (s.group && !classifyScene(sceneId, s).startsWith('he-')) {
+    try {
+      sceneId = await ensureRoomScene(sceneId, gid);
       s = state.scenes[sceneId];
+      await v1Put(`groups/${gid}/action`, { scene: sceneId });
+      stopAnimationsForRoom(gid);
+      _selectedScenes[gid] = sceneId;
+      updateLocalState({});
+    } catch (error) {
+      showToast(`Cannot apply ${s.name}: ${error.message}`, 'error');
     }
+    return;
   }
   const g = state.groups[gid];
   if (!g) return;
@@ -1910,12 +1955,7 @@ function getSceneColors(key, type, id, gid) {
   if (type === 'scene') {
     let s = state.scenes?.[id];
     if (!s) return [];
-    // For builtin scenes, use the variant belonging to this room
-    if (BUILTIN_SCENES.has(s.name) && String(s.group) !== String(gid)) {
-      const roomSceneId = builtinSceneForRoom(s.name, gid);
-      if (roomSceneId) s = state.scenes?.[roomSceneId];
-      if (!s) return [];
-    }
+    s = state.scenes[roomVariant(id, gid) || id];
     const ls = s.lightstates || {};
     const entries = Object.entries(ls);
     if (!entries.length) return [];
@@ -2981,36 +3021,11 @@ async function dropSceneOnRoom(gid, sceneId) {
     await applySequence(sceneId, gid);
     return;
   }
-  const s = state.scenes?.[sceneId];
-  if (!s) return;
   if (sceneId.startsWith('_pal_')) {
     await applyPalette(sceneId, gid);
     return;
   }
-  // For builtin scenes, find the variant for this room
-  if (BUILTIN_SCENES.has(s.name) && String(s.group) !== String(gid)) {
-    const roomSceneId = builtinSceneForRoom(s.name, gid);
-    if (roomSceneId) {
-      await recallSceneToRoom(roomSceneId, gid);
-      return;
-    }
-  }
   await recallSceneToRoom(sceneId, gid);
-}
-
-function sequenceScenesForRoom(sceneIds, gid) {
-  const ids = sceneIds.map(id => {
-    const scene = state.scenes?.[id];
-    if (!scene) return null;
-    const roomId = BUILTIN_SCENES.has(scene.name) ? builtinSceneForRoom(scene.name, gid) : id;
-    const roomScene = state.scenes?.[roomId];
-    return roomScene && (!roomScene.group || String(roomScene.group) === String(gid)) ? roomId : null;
-  });
-  if (ids.some(id => !id)) {
-    showToast('Switch cycles require bridge scenes for the selected room. Local palettes and scenes from other rooms cannot be assigned.', 'error');
-    return null;
-  }
-  return ids;
 }
 
 // convertToCycle: deletes existing bridge rules for a button event so the button
@@ -3402,7 +3417,7 @@ function configSummaryHtml(cfg) {
 let _cfgDlg = null; // { sensorId, btnNum, eventCode, mode, sceneId }
 const CFG_MODE_DESCS = {
   toggle: 'Alternate on and off using two rules that check whether all lights are on.',
-  scene: 'Recall the same scene in its original room each time. Pick another to replace it.',
+  scene: 'Recall one scene in the chosen room. Pick another to replace it.',
   cycle: 'Advance one scene per event, then loop to step 1. The bridge remembers the step between presses. No double-tap timing.',
 };
 
@@ -3503,6 +3518,11 @@ function inlineBtnCfgHtml(sensorId, btnNum, inPane = false) {
       ${prevMode === 'cycle' && evTypeOf(evCode) !== SHORT_RELEASE ? 'For one step per tap, use press (release) if available.' : ''}
     </div>
 
+    <div class="form-row"><label>Target room</label>
+      <div class="group-radio" role="radiogroup">${groupRadio()}</div>
+      ${prevMode !== 'toggle' && (prevMode === 'cycle' ? _draftCycleScenes : [_cfgDlg.sceneId]).some(id => id && !roomVariant(id, prevGroup))
+        ? '<p class="remote-guide">Save creates missing scene copies in this room.</p>' : ''}
+    </div>
     <div id="cfg-scene-section" style="display:${prevMode === 'scene' ? '' : 'none'}">
       <div class="form-row"><label>Scene to Recall</label>
         <div id="cfg-scene-picker">${cfgScenePickerHtml('scene')}</div>
@@ -3519,12 +3539,6 @@ function inlineBtnCfgHtml(sensorId, btnNum, inPane = false) {
 
     <div class="dlg-error" id="cfg-error"></div>
     <div class="btn-actions" style="justify-content:flex-end;margin-top:6px;align-items:center">
-      <div class="cfg-actions-group" id="cfg-toggle-section" style="display:${prevMode === 'toggle' ? 'flex' : 'none'}">
-        <div class="group-radio" role="radiogroup">${groupRadio()}</div>
-      </div>
-      <div class="cfg-actions-group" id="cfg-cycle-group-row" style="display:${prevMode === 'cycle' ? 'flex' : 'none'}">
-        <div class="group-radio" role="radiogroup">${groupRadio()}</div>
-      </div>
       ${inPane
         ? `<button class="btn sm" onclick="initBtnCfg('${sensorId}', ${btnNum}, ${evCode});renderTab()">Reset</button>`
         : `<button class="btn sm" onclick="closeInlineBtnCfg()">Cancel</button>`}
@@ -3540,9 +3554,13 @@ function cfgScenePickerHtml(mode) {
   const scenes = state.scenes || {};
   const groups = state.groups || {};
   const byGroup = {};
-  for (const [sid, sc] of Object.entries(scenes)) {
-    if (mode === 'cycle' && _cfgDlg.groupId && sc.group && String(sc.group) !== String(_cfgDlg.groupId)) continue;
-    (byGroup[sc.group || ''] ||= []).push([sid, sc]);
+  const seen = new Set();
+  for (const id of Object.keys(scenes)) {
+    const key = sceneFamily(id);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const sid = roomVariant(id, _cfgDlg.groupId) || id;
+    (byGroup[scenes[sid].group || ''] ||= []).push([sid, scenes[sid]]);
   }
   const sections = Object.entries(byGroup)
     .sort(([a], [b]) => (groups[a]?.name || 'zz').localeCompare(groups[b]?.name || 'zz'))
@@ -3561,13 +3579,13 @@ function cfgScenePickerHtml(mode) {
 
 function cfgDlgPickScene(sid) {
   _cfgDlg.sceneId = sid;
-  _cfgDlg.groupId = state.scenes[sid].group || _selectedRoom;
+  _cfgDlg.groupId ||= _selectedRoom || state.scenes[sid].group;
   _draftCycleScenes = [sid];
   refreshButtonDraft();
 }
 
 function cycleAddSceneById(sid) {
-  if (_draftCycleScenes.includes(sid)) return;
+  if (_draftCycleScenes.some(id => sceneFamily(id) === sceneFamily(sid))) return;
   _draftCycleScenes.push(sid);
   refreshButtonDraft();
 }
@@ -3582,6 +3600,8 @@ function cfgDlgSetMode(mode) {
 
 function cfgDlgSetGroup(gid) {
   _cfgDlg.groupId = gid;
+  _cfgDlg.sceneId = roomVariant(_cfgDlg.sceneId, gid) || _cfgDlg.sceneId;
+  _draftCycleScenes = _draftCycleScenes.map(id => roomVariant(id, gid) || id);
   refreshButtonDraft();
 }
 
@@ -3614,23 +3634,25 @@ async function saveButtonConfig(sensorId, btnNum) {
   const s = state.sensors[sensorId];
   const btnName = BUTTON_NAMES[btnNum] || `Button ${btnNum}`;
   if (mode === 'scene' && !state.scenes?.[sceneId]) return err('Pick a scene.');
-  if (mode !== 'scene' && !state.groups?.[groupId]) return err('Pick a room.');
+  if (!state.groups?.[groupId]) return err('Pick a room.');
   if (mode === 'cycle') {
-    if (steps.length < 2) return err('Pick at least two scenes or use Recall Scene.');
-    if (steps.some(id => !state.scenes?.[id] || (state.scenes[id].group && String(state.scenes[id].group) !== String(groupId)))) {
-      err('All group scenes in a cycle must belong to the selected room.');
-      return;
-    }
+    if (steps.length < 2) return err('Pick at least two scenes or use Single.');
+    if (steps.some(id => !state.scenes?.[id])) return err('A cycle scene no longer exists.');
   }
 
   const target = `${s.name} ${btnName} ${EVENT_NAMES[evTypeOf(eventCode)] || eventCode}`;
   _buttonDropSaving = true;
   showToast(`Saving ${target}...`, 'saving');
   try {
+    // Resolve every step before touching the current assignment.
+    const single = mode === 'scene' ? await ensureRoomScene(sceneId, groupId) : null;
+    if (mode === 'cycle') {
+      for (let i = 0; i < steps.length; i++) steps[i] = await ensureRoomScene(steps[i], groupId);
+    }
     await cleanupButtonConfig(sensorId, btnNum, eventCode);
     let config;
     if (mode === 'toggle') config = await saveButtonToggle(sensorId, btnNum, eventCode, groupId, s, btnName);
-    if (mode === 'scene') config = await saveButtonScene(sensorId, btnNum, eventCode, sceneId, s, btnName);
+    if (mode === 'scene') config = await saveButtonScene(sensorId, btnNum, eventCode, single, s, btnName);
     if (mode === 'cycle') config = await saveButtonCycle(sensorId, btnNum, eventCode, groupId, steps, s, btnName);
     saveButtonConfigLocal(sensorId, btnNum, config, eventCode);
     initBtnCfg(sensorId, btnNum, eventCode);

@@ -293,14 +293,14 @@ private fun SceneCard(e: SceneEntry, lights: Map<String, HueLight>, mod: Modifie
         is SceneEntry.Pal -> Triple("palette", e.palette.name,
             e.palette.colors.map { xyToRgb(it[0], it[1], 180) })
         is SceneEntry.Bridge -> Triple(e.kind, e.scene.name, run {
-            val segs = e.display.lightstates.values.take(12).map { ls ->
+            val segs = e.scene.lightstates.values.take(12).map { ls ->
                 val c = lightstateColor(ls)
                 Triple((c.red * 255).roundToInt(), (c.green * 255).roundToInt(), (c.blue * 255).roundToInt())
             }
             // Scenes with no stored lightstates (group scenes, or the
             // progressive fetch hasn't landed yet) borrow the current
             // colours of their member lights so the bar never blanks.
-            if (segs.isNotEmpty()) segs else e.display.lights.take(12).map { lid ->
+            if (segs.isNotEmpty()) segs else e.scene.lights.take(12).map { lid ->
                 val c = lights[lid]?.let { lightColor(it.state) } ?: OffColor
                 Triple((c.red * 255).roundToInt(), (c.green * 255).roundToInt(), (c.blue * 255).roundToInt())
             }
@@ -321,6 +321,7 @@ private fun SceneCard(e: SceneEntry, lights: Map<String, HueLight>, mod: Modifie
             Text(name, color = TextC, fontSize = 13.sp, fontWeight = FontWeight.Medium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        Text(if (e is SceneEntry.Bridge) e.rooms else "Palette / Any room", color = TextDim, fontSize = 11.sp)
         Row(
             Modifier.fillMaxWidth().height(24.dp)
                 .padding(top = 3.dp).clip(RoundedCornerShape(2.dp))

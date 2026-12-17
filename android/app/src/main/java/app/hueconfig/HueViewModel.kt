@@ -31,6 +31,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -38,6 +40,7 @@ import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.int
@@ -73,11 +76,20 @@ val PALETTE_SCENES = listOf(
 
 val BUILTIN_SCENES = setOf("Relax", "Read", "Concentrate", "Energize", "Bright", "Dimmed", "Nightlight")
 
+// Shared with the web UI: appdata identifies the original, not a name match.
+private const val ROOM_COPY_VERSION = 73
+private fun HueScene.rootId(id: String): String =
+    if (appdata?.get("version")?.jsonPrimitive?.intOrNull == ROOM_COPY_VERSION)
+        appdata["data"]?.jsonPrimitive?.contentOrNull ?: id
+    else id
+
+fun HueScene.family(id: String) = if (name in BUILTIN_SCENES) "builtin:$name" else rootId(id)
+
 // One entry per scene card: either a generated palette or a bridge scene.
 sealed interface SceneEntry {
     val id: String
     data class Pal(val palette: Palette) : SceneEntry { override val id get() = palette.id }
-    data class Bridge(override val id: String, val scene: HueScene, val kind: String, val display: HueScene) : SceneEntry
+    data class Bridge(override val id: String, val scene: HueScene, val kind: String, val rooms: String) : SceneEntry
 }
 
 // One extractable color per scene lightstate for the fallback apply.
@@ -289,11 +301,40 @@ class HueViewModel(app: Application) : AndroidViewModel(app) {
         else -> "custom"
     }
 
-    private fun builtinSceneForRoom(name: String, gid: String): String? {
-        val scenes = _ui.value.scenes
-        for ((sid, s) in scenes) if (s.name == name && s.group == gid) return sid
-        for ((sid, s) in scenes) if (s.name == name) return sid
-        return null
+    private val sceneCopyLock = Mutex()
+
+    private suspend fun ensureRoomScene(id: String, gid: String): String = sceneCopyLock.withLock {
+        val snapshot = _ui.value
+        val scene = snapshot.scenes[id] ?: throw IOException("Scene no longer available")
+        if (scene.group == null || scene.group == gid) return@withLock id
+        val group = snapshot.groups[gid]?.takeIf { it.lights.isNotEmpty() } ?: throw IOException("Pick a room with lights")
+        val key = scene.family(id)
+        fun variant(scenes: Map<String, HueScene>) = scenes.entries.firstOrNull {
+            it.value.group == gid && it.value.family(it.key) == key
+        }?.key
+        variant(snapshot.scenes)?.let { return@withLock it }
+        val live = json.decodeFromJsonElement<Map<String, HueScene>>(client.v1("GET", "scenes"))
+        val existing = variant(live)
+        if (existing != null) {
+            val found = json.decodeFromJsonElement<HueScene>(client.v1("GET", "scenes/$existing"))
+            set { copy(scenes = scenes + (existing to found)) }
+            return@withLock existing
+        }
+        val source = json.decodeFromJsonElement<HueScene>(client.v1("GET", "scenes/$id"))
+        val steps = source.lights.ifEmpty { source.lightstates.keys.toList() }.mapNotNull(source.lightstates::get)
+        if (steps.isEmpty()) throw IOException("No stored light settings for ${scene.name}")
+        val states = group.lights.mapIndexed { i, lid ->
+            lid to (source.lightstates[lid] ?: steps[i % steps.size])
+        }.toMap()
+        val marker = buildJsonObject { put("version", ROOM_COPY_VERSION); put("data", scene.rootId(id)) }
+        val result = client.v1Post("scenes", buildJsonObject {
+            put("name", scene.name); put("type", "GroupScene"); put("group", gid); put("recycle", false)
+            put("lightstates", JsonObject(states)); put("appdata", marker)
+        })
+        val copyId = bridgePostId(result) ?: throw IOException("Bridge could not copy ${scene.name} to ${group.name}")
+        val duplicate = HueScene(scene.name, gid, group.lights, marker, states)
+        set { copy(scenes = scenes + (copyId to duplicate)) }
+        copyId
     }
 
     // Port of renderScenes ordering: deduped builtins first, then custom
@@ -303,27 +344,27 @@ class HueViewModel(app: Application) : AndroidViewModel(app) {
         val scenes = _ui.value.scenes
         val builtin = mutableListOf<SceneEntry>()
         val other = mutableListOf<SceneEntry>()
-        val seenNames = mutableSetOf<String>()
-        for ((sid, s) in scenes) {
+        val families = scenes.entries.groupBy { it.value.family(it.key) }
+        for (variants in families.values) {
+            val (sid, s) = variants.firstOrNull { it.value.group == gid }
+                ?: variants.firstOrNull { it.key == it.value.rootId(it.key) } ?: variants.first()
             val kind = classify(sid, s)
             if (kind == "he-effect") continue
-            if (kind == "builtin") {
-                if (!seenNames.add(s.name)) continue
-                val match = builtinSceneForRoom(s.name, gid)
-                val id = match ?: sid
-                val sc = scenes[id] ?: continue
-                builtin.add(SceneEntry.Bridge(id, sc, "builtin", sc))
-            } else {
-                other.add(SceneEntry.Bridge(sid, s, kind, s))
-            }
+            val rooms = variants.mapNotNull { it.value.group }.distinct()
+                .joinToString(" / ") { _ui.value.groups[it]?.name ?: it }
+            val copyHint = if (s.group != null && s.group != gid) " / Copy on use" else ""
+            val entry = SceneEntry.Bridge(sid, s, kind, rooms.ifEmpty { "Individual lights" } + copyHint)
+            if (kind == "builtin") builtin.add(entry) else other.add(entry)
         }
         return builtin + other + PALETTE_SCENES.map { SceneEntry.Pal(it) }
     }
 
     fun applyEntry(entry: SceneEntry, gid: String) {
-        set { copy(selectedScenes = selectedScenes + (gid to entry.id)) }
         when (entry) {
-            is SceneEntry.Pal -> applyPalette(entry.palette, gid)
+            is SceneEntry.Pal -> {
+                set { copy(selectedScenes = selectedScenes + (gid to entry.id)) }
+                applyPalette(entry.palette, gid)
+            }
             is SceneEntry.Bridge -> recallScene(entry.id, gid)
         }
     }
@@ -345,12 +386,14 @@ class HueViewModel(app: Application) : AndroidViewModel(app) {
     // Port of recallSceneToRoom: apply the scene's stored lightstates to
     // matching room lights; fall back to cycling its unique colors.
     private fun recallScene(sceneId0: String, gid: String) = viewModelScope.launch {
-        var sid = sceneId0
-        var s = _ui.value.scenes[sid] ?: return@launch
-        if (BUILTIN_SCENES.contains(s.name) && s.group != gid) {
-            val rid = builtinSceneForRoom(s.name, gid)
-            if (rid != null && rid != sid) { sid = rid; s = _ui.value.scenes[sid] ?: return@launch }
+        val sid = try {
+            ensureRoomScene(sceneId0, gid)
+        } catch (e: Exception) {
+            set { copy(error = e.message) }
+            return@launch
         }
+        val s = _ui.value.scenes[sid] ?: return@launch
+        set { copy(selectedScenes = selectedScenes + (gid to sid), error = null) }
         val g = _ui.value.groups[gid] ?: return@launch
         val ls = s.lightstates
         val matched = g.lights.filter { ls.containsKey(it) }
@@ -445,16 +488,20 @@ class HueViewModel(app: Application) : AndroidViewModel(app) {
         try {
             val s = _ui.value.sensors[sensorId] ?: throw IOException("Sensor $sensorId not found")
             val label = "${BUTTON_NAMES[btnNum] ?: "Button $btnNum"} ${EVENT_NAMES[evTypeOf(eventCode)] ?: ""}".trim()
+            val room = groupId ?: throw IOException("Pick a room")
+            val single = if (mode == "scene") ensureRoomScene(sceneId ?: throw IOException("Pick a scene"), room) else null
+            val steps = if (mode == "cycle") cycleSceneIds.map { ensureRoomScene(it, room) } else emptyList()
             cleanupButtonConfig(sensorId, btnNum, eventCode)
             val cfg = when (mode) {
-                "toggle" -> saveButtonToggle(sensorId, btnNum, eventCode, groupId ?: throw IOException("Pick a room"), s, label)
-                "scene" -> saveButtonScene(sensorId, eventCode, sceneId ?: throw IOException("Pick a scene"), s, label)
-                "cycle" -> saveButtonCycle(sensorId, btnNum, eventCode, groupId ?: throw IOException("Pick a room"), cycleSceneIds, s, label)
+                "toggle" -> saveButtonToggle(sensorId, btnNum, eventCode, room, s, label)
+                "scene" -> saveButtonScene(sensorId, eventCode, requireNotNull(single), s, label)
+                "cycle" -> saveButtonCycle(sensorId, btnNum, eventCode, room, steps, s, label)
                 else -> return@launch
             }
             cfgStore.save(sensorId, btnNum, eventCode, cfg)
         } catch (e: Exception) {
             set { copy(error = e.message ?: "save failed") }
+            return@launch
         }
         refresh()
     }

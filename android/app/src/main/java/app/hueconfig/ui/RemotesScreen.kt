@@ -56,6 +56,7 @@ import app.hueconfig.data.lastUsed
 import app.hueconfig.data.remoteRules
 import app.hueconfig.data.remotesOf
 import app.hueconfig.data.str
+import app.hueconfig.family
 import kotlinx.serialization.json.JsonObject
 
 // Working state for a button's config pane, seeded from the existing config
@@ -413,33 +414,29 @@ private fun BtnCfgPane(
         }
         Text(hint, color = TextDim, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp))
 
-        when (draft.mode) {
-            "toggle" -> {
-                Text("Room", color = TextDimmer, fontSize = 9.sp, modifier = Modifier.padding(top = 4.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    for ((gid, g) in s.groups) {
-                        if (g.type == "Entertainment") continue
-                        Chip(g.name, draft.groupId == gid) { draft.groupId = gid }
-                    }
+        Text("Target room", color = TextDim, fontSize = 12.sp)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            for ((gid, g) in s.groups) {
+                if (g.type == "Entertainment") continue
+                Chip(g.name, draft.groupId == gid) {
+                    draft.groupId = gid
+                    draft.error = null
                 }
             }
+        }
+        if (draft.mode != "toggle") {
+            Text("Save copies missing scenes to this room.", color = TextDim, fontSize = 12.sp)
+        }
+        when (draft.mode) {
             "scene" -> {
                 Text("Scene", color = TextDimmer, fontSize = 9.sp, modifier = Modifier.padding(top = 4.dp))
-                SceneList(s, draft.sceneId) {
+                SceneList(s, draft.sceneId, draft.groupId) {
                     draft.sceneId = it
-                    draft.groupId = s.scenes[it]?.group ?: s.selectedRoom
                     draft.cycleScenes.clear()
                     draft.error = null
                 }
             }
             "cycle" -> {
-                Text("Room", color = TextDimmer, fontSize = 9.sp, modifier = Modifier.padding(top = 4.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    for ((gid, g) in s.groups) {
-                        if (g.type == "Entertainment") continue
-                        Chip(g.name, draft.groupId == gid) { draft.groupId = gid }
-                    }
-                }
                 Text("Cycle order", color = TextDimmer, fontSize = 9.sp, modifier = Modifier.padding(top = 4.dp))
                 if (draft.cycleScenes.isEmpty()) {
                     Text("No scenes added yet.", color = TextDimmer, fontSize = 9.sp)
@@ -458,7 +455,8 @@ private fun BtnCfgPane(
                 }
                 Text("Add scene", color = TextDimmer, fontSize = 9.sp, modifier = Modifier.padding(top = 4.dp))
                 SceneList(s, null, draft.groupId) {
-                    if (it !in draft.cycleScenes) draft.cycleScenes.add(it)
+                    val key = s.scenes[it]?.family(it)
+                    if (draft.cycleScenes.none { id -> s.scenes[id]?.family(id) == key }) draft.cycleScenes.add(it)
                     draft.error = null
                 }
             }
@@ -467,15 +465,11 @@ private fun BtnCfgPane(
         draft.error?.let { Text(it, color = Danger, fontSize = 9.sp, modifier = Modifier.padding(top = 4.dp)) }
         Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             SmallBtn("Save ${EVENT_NAMES[evTypeOf(evCode)] ?: evCode}", Success) {
-                if (draft.mode != "scene" && draft.groupId == null) { draft.error = "Pick a room."; return@SmallBtn }
+                if (draft.groupId == null) { draft.error = "Pick a room."; return@SmallBtn }
                 when (draft.mode) {
                     "scene" -> if (draft.sceneId == null) { draft.error = "Pick a scene."; return@SmallBtn }
                     "cycle" -> {
-                        if (draft.cycleScenes.size < 2) { draft.error = "Pick two scenes or use Recall scene."; return@SmallBtn }
-                        if (draft.cycleScenes.any { sid -> s.scenes[sid]?.group?.let { it != draft.groupId } == true }) {
-                            draft.error = "All group scenes in a cycle must belong to the selected room."
-                            return@SmallBtn
-                        }
+                        if (draft.cycleScenes.size < 2) { draft.error = "Pick two scenes or use Single."; return@SmallBtn }
                     }
                 }
                 vm.saveButtonConfig(sensorId, btnNum, evCode, draft.mode, draft.sceneId, draft.groupId, draft.cycleScenes.toList())
@@ -500,7 +494,9 @@ private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SceneList(s: UiState, selected: String?, groupId: String? = null, onPick: (String) -> Unit) {
+private fun SceneList(s: UiState, selected: String?, groupId: String?, onPick: (String) -> Unit) {
+    val selectedKey = selected?.let { s.scenes[it]?.family(it) }
+    val families = remember(s.scenes) { s.scenes.entries.groupBy { it.value.family(it.key) } }
     Column(
         Modifier
             .fillMaxWidth()
@@ -511,18 +507,18 @@ private fun SceneList(s: UiState, selected: String?, groupId: String? = null, on
             .verticalScroll(rememberScrollState())
             .padding(2.dp),
     ) {
-        for ((sid, sc) in s.scenes) {
-            if (groupId != null && sc.group != null && sc.group != groupId) continue
+        for ((key, variants) in families) {
+            val (sid, sc) = variants.firstOrNull { it.value.group == groupId } ?: variants.first()
             val gname = sc.group?.let { s.groups[it]?.name }
             Text(
                 sc.name + (gname?.let { " · $it" } ?: ""),
-                color = if (sid == selected) TextC else TextDim, fontSize = 13.sp,
+                color = if (key == selectedKey) TextC else TextDim, fontSize = 13.sp,
                 fontWeight = if (sid == selected) FontWeight.SemiBold else FontWeight.Normal,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(2.dp))
-                    .background(if (sid == selected) AccentSoft else Color.Transparent)
+                    .background(if (key == selectedKey) AccentSoft else Color.Transparent)
                     .clickable { onPick(sid) }
                     .padding(horizontal = 8.dp, vertical = 10.dp),
             )
