@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -62,7 +61,7 @@ import kotlinx.serialization.json.JsonObject
 // Working state for a button's config pane, seeded from the existing config
 // like initBtnCfg in the web app.
 private class BtnCfgDraft(existing: ButtonConfig?, defaultGroup: String?) {
-    var mode by mutableStateOf(existing?.mode ?: "toggle")
+    var mode by mutableStateOf(existing?.mode ?: "scene")
     var sceneId by mutableStateOf(existing?.sceneId)
     var groupId by mutableStateOf(existing?.groupId ?: defaultGroup)
     val cycleScenes = mutableStateListOf<String>().apply { existing?.sceneIds?.let(::addAll) }
@@ -173,13 +172,12 @@ private fun RemoteCard(vm: HueViewModel, s: UiState, id: String, sensor: HueSens
         }
 
         val inputs = sensor.capabilities.arr("inputs")
-        FlowRow(
-            Modifier.fillMaxWidth().padding(top = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+        Column(
+            Modifier.fillMaxWidth().padding(top = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             for ((i, input) in inputs.withIndex()) {
-                ButtonCell(vm, s, id, i + 1, input, Modifier.widthIn(min = 170.dp).weight(1f))
+                ButtonCell(vm, s, id, i + 1, input, Modifier.fillMaxWidth())
             }
             if (inputs.isEmpty()) {
                 Text("No button inputs reported.", color = TextDim, fontSize = 10.sp)
@@ -250,11 +248,11 @@ private fun RuleItem(vm: HueViewModel, s: UiState, rid: String, r: JsonObject) {
 @Composable
 private fun SmallBtn(label: String, color: Color, onClick: () -> Unit) {
     Text(
-        label, color = color, fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
+        label, color = color, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
         modifier = Modifier
             .clip(RoundedCornerShape(3.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 2.dp),
+            .padding(10.dp),
     )
 }
 
@@ -264,10 +262,8 @@ private fun ButtonCell(
     vm: HueViewModel, s: UiState, sensorId: String, btnNum: Int, input: JsonObject, mod: Modifier,
 ) {
     val emitted = emittedCodes(input, btnNum)
-    val defaultEv = emitted.firstOrNull { it == evCodeFor(btnNum, SHORT_RELEASE) } ?: emitted.first()
     var selEv by rememberSaveable(sensorId, btnNum) { mutableStateOf<Int?>(null) }
-    val cfgDefault = vm.buttonConfig(sensorId, btnNum, evCodeFor(btnNum, SHORT_RELEASE))
-    val evCode = selEv ?: cfgDefault?.eventCode ?: defaultEv
+    val evCode = selEv ?: emitted.first()
     val cfg = vm.buttonConfig(sensorId, btnNum, evCode)
     var cfgOpen by rememberSaveable(sensorId, btnNum) { mutableStateOf(false) }
     var confirmClear by rememberSaveable(sensorId, btnNum, evCode) { mutableStateOf(false) }
@@ -282,11 +278,10 @@ private fun ButtonCell(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 BUTTON_NAMES[btnNum] ?: "Button $btnNum",
-                color = TextC, fontSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f),
+                color = TextC, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f),
             )
             cfg?.let { Badge(if (it.mode == "cycle") "cycle×${it.sceneIds.size}" else it.mode, Accent) }
         }
-        cfg?.let { CfgSummary(it, s) }
 
         // Event rows: emitted codes with rule counts and action summaries.
         for (code in emitted) {
@@ -297,8 +292,9 @@ private fun ButtonCell(
                     .fillMaxWidth()
                     .padding(top = 3.dp)
                     .clip(RoundedCornerShape(2.dp))
+                    .background(if (code == evCode) AccentSoft else Color.Transparent)
                     .clickable { selEv = code; cfgOpen = true }
-                    .padding(2.dp),
+                    .padding(10.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Spacer(
@@ -308,7 +304,7 @@ private fun ButtonCell(
                             .background(if (evRules.isNotEmpty()) Success else TextDimmer),
                     )
                     Spacer(Modifier.width(5.dp))
-                    Text(EVENT_NAMES[evTypeOf(code)] ?: "event ${evTypeOf(code)}", color = TextC, fontSize = 10.sp)
+                    Text(EVENT_NAMES[evTypeOf(code)] ?: "event ${evTypeOf(code)}", color = TextC, fontSize = 13.sp)
                     Spacer(Modifier.width(5.dp))
                     Text("$code", color = TextDimmer, fontSize = 8.sp)
                     if (evRules.isNotEmpty()) {
@@ -320,7 +316,8 @@ private fun ButtonCell(
                         Badge(evCfg.mode, Accent)
                     }
                 }
-                for (a in evRules.values.flatMap { it.arr("actions") }) {
+                if (evCfg != null) CfgSummary(evCfg, s)
+                else for (a in evRules.values.flatMap { it.arr("actions") }) {
                     Text(
                         describeAction(a, s.groups, s.lights, s.sensors, s.scenes),
                         color = TextDimmer, fontSize = 9.sp,
@@ -330,8 +327,8 @@ private fun ButtonCell(
             }
         }
 
-        Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            SmallBtn(if (cfg != null) "Reconfigure" else "Configure", Accent) { cfgOpen = !cfgOpen }
+        FlowRow(Modifier.padding(top = 4.dp)) {
+            SmallBtn(if (cfgOpen) "Cancel" else "Configure", Accent) { cfgOpen = !cfgOpen }
             if (cfg != null) {
                 if (confirmClear) {
                     SmallBtn("Confirm clear", Danger) {
@@ -356,10 +353,10 @@ private fun CfgSummary(cfg: ButtonConfig, s: UiState) {
     val text = when (cfg.mode) {
         "toggle" -> "Toggle · ${s.groups[cfg.groupId]?.name ?: cfg.groupId}"
         "scene" -> "Scene · ${s.scenes[cfg.sceneId]?.name ?: cfg.sceneId}"
-        "cycle" -> "Cycle (${cfg.sceneIds.size}): " + cfg.sceneIds.joinToString(" -> ") { s.scenes[it]?.name ?: it }
+        "cycle" -> cfg.sceneIds.mapIndexed { i, id -> "${i + 1}. ${s.scenes[id]?.name ?: id}" }.joinToString("  /  ") + "  /  Loop"
         else -> cfg.mode
     }
-    Text(text, color = Accent, fontSize = 9.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    Text(text, color = Accent, fontSize = 12.sp)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -369,7 +366,7 @@ private fun BtnCfgPane(
     emitted: List<Int>, evCode: Int, cfg: ButtonConfig?, onSelectEvent: (Int) -> Unit,
 ) {
     // Rebuild the draft whenever the selected event or stored config changes.
-    val defaultGroup = s.groups.entries.firstOrNull { it.value.type != "Entertainment" }?.key
+    val defaultGroup = cfg?.sceneId?.let { s.scenes[it]?.group } ?: s.selectedRoom
     val draft = remember(sensorId, btnNum, evCode, cfg) { BtnCfgDraft(cfg, defaultGroup) }
 
     Column(
@@ -382,6 +379,15 @@ private fun BtnCfgPane(
             .padding(6.dp),
     ) {
         Text("Event", color = TextDimmer, fontSize = 9.sp)
+        val other = when (evTypeOf(evCode)) {
+            SHORT_RELEASE -> 0
+            0 -> SHORT_RELEASE
+            else -> null
+        }
+        if (other != null && eventRules(sensorId, evCodeFor(btnNum, other), s.rules).values.any { it.str("status") != "disabled" }) {
+            Text("A tap can also trigger ${EVENT_NAMES[other]}. Saving leaves that rule in place.",
+                color = Warn, fontSize = 13.sp, modifier = Modifier.padding(vertical = 6.dp))
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             for (code in emitted) Chip(EVENT_NAMES[evTypeOf(code)] ?: "$code", code == evCode) {
                 onSelectEvent(code)
@@ -389,8 +395,23 @@ private fun BtnCfgPane(
         }
         Text("Mode", color = TextDimmer, fontSize = 9.sp, modifier = Modifier.padding(top = 4.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            for (m in listOf("toggle", "scene", "cycle")) Chip(m, draft.mode == m) { draft.mode = m }
+            for ((m, label) in listOf("toggle" to "Toggle", "scene" to "Recall scene", "cycle" to "Cycle scenes")) {
+                Chip(label, draft.mode == m) {
+                    if (m == "cycle" && draft.cycleScenes.isEmpty()) draft.sceneId?.let { draft.cycleScenes.add(it) }
+                    if (m == "scene" && draft.cycleScenes.isNotEmpty()) draft.sceneId = draft.cycleScenes.first()
+                    draft.mode = m
+                    draft.error = null
+                }
+            }
         }
+        val hint = when (draft.mode) {
+            "cycle" -> if (evTypeOf(evCode) == SHORT_RELEASE) {
+                "One step per tap, then back to step 1. No double-tap timing."
+            } else "One step per event. For one step per tap, use press (release) if available."
+            "toggle" -> "Alternate between on and off."
+            else -> "Recall the same scene each time."
+        }
+        Text(hint, color = TextDim, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp))
 
         when (draft.mode) {
             "toggle" -> {
@@ -404,7 +425,12 @@ private fun BtnCfgPane(
             }
             "scene" -> {
                 Text("Scene", color = TextDimmer, fontSize = 9.sp, modifier = Modifier.padding(top = 4.dp))
-                SceneList(s, draft.sceneId) { draft.sceneId = it }
+                SceneList(s, draft.sceneId) {
+                    draft.sceneId = it
+                    draft.groupId = s.scenes[it]?.group ?: s.selectedRoom
+                    draft.cycleScenes.clear()
+                    draft.error = null
+                }
             }
             "cycle" -> {
                 Text("Room", color = TextDimmer, fontSize = 9.sp, modifier = Modifier.padding(top = 4.dp))
@@ -431,17 +457,21 @@ private fun BtnCfgPane(
                     }
                 }
                 Text("Add scene", color = TextDimmer, fontSize = 9.sp, modifier = Modifier.padding(top = 4.dp))
-                SceneList(s, null) { if (it !in draft.cycleScenes) draft.cycleScenes.add(it) }
+                SceneList(s, null, draft.groupId) {
+                    if (it !in draft.cycleScenes) draft.cycleScenes.add(it)
+                    draft.error = null
+                }
             }
         }
 
         draft.error?.let { Text(it, color = Danger, fontSize = 9.sp, modifier = Modifier.padding(top = 4.dp)) }
         Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            SmallBtn("Save", Success) {
+            SmallBtn("Save ${EVENT_NAMES[evTypeOf(evCode)] ?: evCode}", Success) {
+                if (draft.mode != "scene" && draft.groupId == null) { draft.error = "Pick a room."; return@SmallBtn }
                 when (draft.mode) {
                     "scene" -> if (draft.sceneId == null) { draft.error = "Pick a scene."; return@SmallBtn }
                     "cycle" -> {
-                        if (draft.cycleScenes.isEmpty()) { draft.error = "Add at least one scene to the cycle list."; return@SmallBtn }
+                        if (draft.cycleScenes.size < 2) { draft.error = "Pick two scenes or use Recall scene."; return@SmallBtn }
                         if (draft.cycleScenes.any { sid -> s.scenes[sid]?.group?.let { it != draft.groupId } == true }) {
                             draft.error = "All group scenes in a cycle must belong to the selected room."
                             return@SmallBtn
@@ -457,7 +487,7 @@ private fun BtnCfgPane(
 @Composable
 private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
     Text(
-        label, color = if (selected) TextC else TextDim, fontSize = 10.sp,
+        label, color = if (selected) TextC else TextDim, fontSize = 13.sp,
         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
         maxLines = 1,
         modifier = Modifier
@@ -465,12 +495,12 @@ private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
             .background(if (selected) AccentSoft else Surface2)
             .border(1.dp, if (selected) Accent else Border, RoundedCornerShape(3.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 7.dp, vertical = 3.dp),
+            .padding(10.dp),
     )
 }
 
 @Composable
-private fun SceneList(s: UiState, selected: String?, onPick: (String) -> Unit) {
+private fun SceneList(s: UiState, selected: String?, groupId: String? = null, onPick: (String) -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -482,10 +512,11 @@ private fun SceneList(s: UiState, selected: String?, onPick: (String) -> Unit) {
             .padding(2.dp),
     ) {
         for ((sid, sc) in s.scenes) {
+            if (groupId != null && sc.group != null && sc.group != groupId) continue
             val gname = sc.group?.let { s.groups[it]?.name }
             Text(
                 sc.name + (gname?.let { " · $it" } ?: ""),
-                color = if (sid == selected) TextC else TextDim, fontSize = 10.sp,
+                color = if (sid == selected) TextC else TextDim, fontSize = 13.sp,
                 fontWeight = if (sid == selected) FontWeight.SemiBold else FontWeight.Normal,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
@@ -493,7 +524,7 @@ private fun SceneList(s: UiState, selected: String?, onPick: (String) -> Unit) {
                     .clip(RoundedCornerShape(2.dp))
                     .background(if (sid == selected) AccentSoft else Color.Transparent)
                     .clickable { onPick(sid) }
-                    .padding(horizontal = 6.dp, vertical = 3.dp),
+                    .padding(horizontal = 8.dp, vertical = 10.dp),
             )
         }
     }

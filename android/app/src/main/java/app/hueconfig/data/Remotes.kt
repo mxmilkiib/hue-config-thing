@@ -29,7 +29,7 @@ const val SHORT_RELEASE = 2
 
 val BUTTON_NAMES = mapOf(1 to "On/Off", 2 to "Dim Up", 3 to "Dim Down", 4 to "Hue/Color")
 val EVENT_NAMES = mapOf(
-    0 to "press down", 1 to "hold repeat", 2 to "release",
+    0 to "press down", 1 to "hold repeat", 2 to "press (release)",
     3 to "release after hold", 4 to "hold",
 )
 
@@ -49,7 +49,8 @@ fun JsonObject.arr(k: String) = (this[k] as? JsonArray)?.mapNotNull { it as? Jso
 // Falls back to short_release, like the web app.
 fun emittedCodes(input: JsonObject?, btnNum: Int): List<Int> {
     val codes = input?.arr("events")?.mapNotNull { it.int("buttonevent") } ?: emptyList()
-    return codes.ifEmpty { listOf(evCodeFor(btnNum, SHORT_RELEASE)) }
+    val release = evCodeFor(btnNum, SHORT_RELEASE)
+    return codes.ifEmpty { listOf(release) }.sortedBy { it != release }
 }
 
 // ── Rules ────────────────────────────────────────────────────
@@ -85,6 +86,7 @@ fun detectButtonBehavior(evRules: Collection<JsonObject>): ButtonBehavior? {
         c.str("operator") == "eq" && c.str("address")?.contains("/state/status") == true
     }
     val cycleRules = evRules.filter { r -> r.arr("conditions").any(statusCond) }
+        .sortedBy { it.arr("conditions").first(statusCond).int("value") }
     if (cycleRules.size >= 2) {
         val sceneIds = mutableListOf<String>()
         var groupId: String? = null

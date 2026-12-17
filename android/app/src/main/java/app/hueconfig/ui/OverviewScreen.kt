@@ -6,7 +6,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -72,7 +71,7 @@ fun OverviewScreen(vm: HueViewModel) {
         val group = gid?.let { s.groups[it] }
 
         Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp)) {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 RoomSelector(s.groups, s.lights, gid, vm)
                 if (group != null && gid != null) {
                     RoomControls(gid, group, s.lights, vm)
@@ -84,14 +83,16 @@ fun OverviewScreen(vm: HueViewModel) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HeaderBar(
     lastRefresh: String, loading: Boolean, view: String, onSelectView: (String) -> Unit,
     onRefresh: () -> Unit, onSettings: () -> Unit,
 ) {
-    Row(
+    FlowRow(
         Modifier.fillMaxWidth().background(Surface).padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        itemVerticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text("hue-config-thing", color = TextC, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.width(10.dp))
@@ -113,7 +114,7 @@ private fun ViewTab(label: String, selected: Boolean, onClick: () -> Unit) {
             .clip(RoundedCornerShape(3.dp))
             .background(if (selected) AccentSoft else Color.Transparent)
             .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 3.dp),
+            .padding(10.dp),
     )
 }
 
@@ -128,14 +129,17 @@ private fun TextBtn(label: String, onClick: () -> Unit) {
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RoomSelector(
     groups: Map<String, HueGroup>, lights: Map<String, HueLight>,
     selected: String?, vm: HueViewModel,
 ) {
-    Row(
+    FlowRow(
         Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        maxItemsInEachRow = 2,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         for ((gid, g) in groups) {
             if (g.type == "Entertainment") continue
@@ -143,12 +147,13 @@ private fun RoomSelector(
             val onCount = g.lights.count { lights[it]?.state?.on == true }
             Column(
                 Modifier
+                    .widthIn(min = 148.dp)
                     .weight(1f)
                     .clip(RoundedCornerShape(3.dp))
                     .background(if (sel) AccentSoft else Surface2)
                     .border(1.dp, if (sel) Accent else Border, RoundedCornerShape(3.dp))
                     .clickable { vm.selectRoom(gid) }
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                    .padding(horizontal = 10.dp, vertical = 9.dp),
             ) {
                 Text(g.name, color = TextC, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -195,6 +200,7 @@ private fun RoomControls(gid: String, g: HueGroup, lights: Map<String, HueLight>
 private fun LightGrid(g: HueGroup, lights: Map<String, HueLight>, vm: HueViewModel) {
     FlowRow(
         Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        maxItemsInEachRow = 2,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -218,7 +224,7 @@ private fun LightCard(id: String, l: HueLight, mod: Modifier, onToggle: () -> Un
     ) {
         Box(Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(2.dp)).background(lightColor(st)))
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-            Text(l.name, color = TextC, fontSize = 11.sp, fontWeight = FontWeight.Medium,
+            Text(l.name, color = TextC, fontSize = 13.sp, fontWeight = FontWeight.Medium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             PowerIcon(on = st.on, onClick = onToggle)
         }
@@ -229,7 +235,7 @@ private fun LightCard(id: String, l: HueLight, mod: Modifier, onToggle: () -> Un
                 onValueChange = { onPreview((it * 254).roundToInt()) },
                 onValueChangeFinished = { onCommit(st.bri) },
                 enabled = st.on,
-                modifier = Modifier.weight(1f).height(18.dp),
+                modifier = Modifier.weight(1f).height(32.dp),
                 colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent, inactiveTrackColor = Surface),
             )
         }
@@ -241,10 +247,10 @@ private fun LightCard(id: String, l: HueLight, mod: Modifier, onToggle: () -> Un
 private fun PowerIcon(on: Boolean, onClick: () -> Unit) {
     Canvas(
         Modifier
-            .size(14.dp)
+            .size(40.dp)
             .clip(RoundedCornerShape(2.dp))
             .clickable(onClick = onClick)
-            .padding(1.dp),
+            .padding(10.dp),
     ) {
         val c = if (on) Accent else TextDimmer
         drawArc(c, -235f, 290f, useCenter = false,
@@ -256,27 +262,24 @@ private fun PowerIcon(on: Boolean, onClick: () -> Unit) {
     }
 }
 
-// SceneArea: claims the leftover screen height below the scrollable room
-// content; when the grid overflows it scrolls internally.
+// Reserve space for scenes even when a room's light grid needs scrolling.
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SceneArea(vm: HueViewModel, s: app.hueconfig.UiState, gid: String, mod: Modifier) {
     val entries = vm.orderedScenes(gid)
     if (entries.isEmpty()) return
     Text("Scenes", color = TextDim, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
-    BoxWithConstraints(mod.fillMaxWidth().padding(vertical = 6.dp)) {
-        val cols = maxOf(1, (maxWidth / 116.dp).toInt())
-        val rows = (entries.size + cols - 1) / cols
-        val need = 52.dp * rows + 6.dp * (rows - 1)
+    Box(mod.fillMaxWidth().padding(vertical = 6.dp)) {
         FlowRow(
-            Modifier.fillMaxWidth().then(if (need > maxHeight) Modifier.verticalScroll(rememberScrollState()) else Modifier),
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+            maxItemsInEachRow = 2,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             for (e in entries) {
                 SceneCard(
                     e, s.lights,
-                    Modifier.widthIn(min = 110.dp).weight(1f),
+                    Modifier.widthIn(min = 148.dp).weight(1f),
                     s.selectedScenes[gid] == e.id,
                 ) { vm.applyEntry(e, gid) }
             }
@@ -310,12 +313,12 @@ private fun SceneCard(e: SceneEntry, lights: Map<String, HueLight>, mod: Modifie
             .background(if (selected) AccentSoft else Surface2)
             .border(1.dp, if (selected) Accent else Border, RoundedCornerShape(3.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 3.dp),
+            .padding(8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(kindColor))
             Spacer(Modifier.width(5.dp))
-            Text(name, color = TextC, fontSize = 11.sp, fontWeight = FontWeight.Medium,
+            Text(name, color = TextC, fontSize = 13.sp, fontWeight = FontWeight.Medium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Row(
