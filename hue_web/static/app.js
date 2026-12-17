@@ -539,6 +539,54 @@ function buttonEvents(input, btnNum) {
   return codes;
 }
 
+function assignmentRules(rules, sensorId, code) {
+  return Object.entries(rules).filter(([, rule]) => rule.conditions.some(c =>
+    c.address === `/sensors/${sensorId}/state/buttonevent` && c.operator === 'eq' && Number(c.value) === code));
+}
+
+// Retarget the existing rules, not just the scenes. This keeps custom actions,
+// toggle conditions and the cycle counter (including its current step) intact.
+async function moveAssignment(sensorId, from, to) {
+  if (_buttonDropSaving || _cfgDlg?.dirty || from === to) return;
+  const sensor = state.sensors[sensorId];
+  const input = sensor?.capabilities?.inputs?.[btnOfEvCode(to) - 1];
+  if (!input || !buttonEvents(input, btnOfEvCode(to)).includes(to)) return;
+  const source = assignmentRules(state.rules, sensorId, from);
+  const occupied = rules => assignmentRules(rules, sensorId, to).length;
+  if (!source.length || occupied(state.rules)) return;
+  const label = code => `${BUTTON_NAMES[btnOfEvCode(code)] || `Button ${btnOfEvCode(code)}`} / ${EVENT_NAMES[evTypeOf(code)] || code}`;
+  const question = `${sensor.name}: move ${source.length} rule${source.length === 1 ? '' : 's'}?\nFrom: ${label(from)}\nTo: ${label(to)}\nThe original slot will be empty. All actions and cycle steps move together.`;
+  if (!await confirmDialog(question, { danger: false, confirmLabel: 'Save move' })) return;
+  _buttonDropSaving = true;
+  const changed = [];
+  try {
+    const live = await api('/api/v1/rules');
+    const signature = entries => JSON.stringify(entries.map(([id, r]) => [id, r.conditions, r.actions, r.status]));
+    if (occupied(live) || signature(assignmentRules(live, sensorId, from)) !== signature(source)) {
+      throw new Error('The assignments changed. Review the refreshed remote and try again.');
+    }
+    for (const [id, rule] of source) {
+      const conditions = rule.conditions.map(c =>
+        c.address === `/sensors/${sensorId}/state/buttonevent` && c.operator === 'eq' && Number(c.value) === from
+          ? { ...c, value: String(to) } : c);
+      await v1Put(`rules/${id}`, { conditions });
+      changed.push([id, rule.conditions]);
+    }
+    _inlineBtnCfg = _cfgDlg = null;
+    showToast(`Moved ${label(from)} to ${label(to)}.`, 'done');
+  } catch (error) {
+    // Hue updates one rule at a time. Restore earlier steps if a later one fails.
+    let incomplete = false;
+    for (const [id, conditions] of changed.reverse()) {
+      try { await v1Put(`rules/${id}`, { conditions }); } catch { incomplete = true; }
+    }
+    showToast(`Move failed: ${error.message} ${incomplete ? 'Rollback incomplete. Check both slots.' : ''}`, 'error');
+  } finally {
+    await loadState();
+    _buttonDropSaving = false;
+  }
+}
+
 function initDragDrop() {
   // Light cards: drag within a room's grid to reorder. setData is required
   // for Firefox to start the drag at all. A line beside the target card
@@ -706,12 +754,33 @@ function initDragDrop() {
     });
   });
 
+  document.querySelectorAll('.event-row[draggable="true"]').forEach(row => {
+    row.addEventListener('dragstart', e => {
+      if (_buttonDropSaving || _cfgDlg?.dirty) {
+        e.preventDefault();
+        showToast('Finish the current assignment before moving another.', 'idle');
+        return;
+      }
+      _dragData = { type: 'assignment', remoteId: row.dataset.remoteId, code: Number(row.dataset.eventCode) };
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', row.innerText);
+      row.closest('.remote-grid').classList.add('moving-assignment');
+    });
+    row.addEventListener('dragend', () => {
+      _dragData = null;
+      row.closest('.remote-grid')?.classList.remove('moving-assignment');
+      document.querySelectorAll('.event-row.drag-over').forEach(el => el.classList.remove('drag-over'));
+    });
+  });
+
   // Button drop zones (remote buttons and cycle step rows)
   document.querySelectorAll('.btn-drop-zone').forEach(zone => {
+    const acceptsMove = () => _dragData?.type === 'assignment' && zone.hasAttribute('data-empty')
+      && _dragData.remoteId === zone.dataset.remoteId;
     zone.addEventListener('dragover', e => {
-      if (_dragData?.type === 'scene') {
+      if (acceptsMove() || _dragData?.type === 'scene') {
         e.preventDefault();
-        e.dataTransfer.dropEffect = _buttonDropSaving ? 'none' : 'copy';
+        e.dataTransfer.dropEffect = _buttonDropSaving ? 'none' : acceptsMove() ? 'move' : 'copy';
         if (!_buttonDropSaving) zone.classList.add('drag-over');
       }
     });
@@ -722,6 +791,13 @@ function initDragDrop() {
       e.preventDefault();
       e.stopPropagation();
       zone.classList.remove('drag-over');
+      if (acceptsMove()) {
+        const { remoteId, code } = _dragData;
+        _dragData = null;
+        zone.closest('.remote-grid').classList.remove('moving-assignment');
+        moveAssignment(remoteId, code, Number(zone.dataset.eventCode));
+        return;
+      }
       if (!_dragData || _dragData.type !== 'scene') return;
       const remoteId = zone.dataset.remoteId;
       const btnNum = parseInt(zone.dataset.btnNum);
@@ -2740,8 +2816,9 @@ function remoteCardHtml(id, s) {
         // that event into the always-on config pane. evSel marks the
         // currently edited row.
         const selEv = selEvFor(btnNum);
+        const moveAttrs = 'draggable="true" title="Drag the entire assignment to an empty event"';
         const evSel = (evCode, hasAction = false) =>
-          `tabindex="0" data-kb role="button" class="event-row btn-drop-zone${hasAction ? ' has-action' : ''}${evCode === selEv ? ' ev-selected' : ''}"`;
+          `tabindex="0" data-kb role="button" ${hasAction && !_cfgDlg?.dirty ? moveAttrs : ''} class="event-row btn-drop-zone${hasAction ? ' has-action' : ''}${evCode === selEv ? ' ev-selected' : ''}"`;
         const evClick = (evCode, forceMode = null) =>
           `onclick="selectBtnEvent('${id}', ${btnNum}, ${evCode}${forceMode ? `, '${forceMode}'` : ''})"`;
 
@@ -2795,13 +2872,13 @@ function remoteCardHtml(id, s) {
               const ruleSceneIds = evRules.map(r => r.actions?.find(a => a.body?.scene)?.body?.scene).filter(Boolean);
               const uniqueSceneIds = [...new Set(ruleSceneIds)];
               const acts = evRules.map(r => describeAction(r.actions?.[0] || {}, state.groups||{}, state.lights||{}, state.sensors||{}, state.scenes||{})).join('; ');
-              eventRows.push(`<div class="event-row has-action" role="button" tabindex="0" data-kb onclick="showButtonRules(${id}, ${evCode})">
+              eventRows.push(`<div class="event-row has-action" ${_cfgDlg?.dirty ? '' : moveAttrs} data-remote-id="${id}" data-event-code="${evCode}" role="button" tabindex="0" data-kb onclick="showButtonRules(${id}, ${evCode})">
                 <span class="dot on"></span><span class="ev-label">${evLabel}</span>
                 <span class="ev-swatch-row">${uniqueSceneIds.map(miniSceneCard).join('')}</span>
                 <span class="pill" title="${escapeHtml(acts)}">${evRules.length} custom rule${evRules.length === 1 ? '' : 's'}</span>
               </div>`);
             } else {
-              eventRows.push(`<div ${evSel(evCode)} ${evClick(evCode)} data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}">
+              eventRows.push(`<div ${evSel(evCode)} ${evClick(evCode)} data-empty data-remote-id="${id}" data-btn-num="${btnNum}" data-event-code="${evCode}">
                 <span class="dot off"></span>
                 <span class="ev-label muted">${evLabel}</span>
                 <span class="ev-swatch empty"></span>
@@ -2842,7 +2919,7 @@ function remoteCardHtml(id, s) {
       <div class="holon-body">
         <p class="remote-guide">${inputs.some((input, i) => buttonEvents(input, i + 1).includes(evCodeFor(i + 1, SHORT_RELEASE)))
           ? 'Drop on <strong>press (release)</strong> for one step per tap.'
-          : 'Drop on an event to assign a scene.'} Drop again to build a loop. Save when ready.</p>
+          : 'Drop on an event to assign a scene.'} Drop again to build a loop. Drag a <strong>grip</strong> to move the whole action to an empty event.</p>
         ${preview}
         <div class="remote-grid">${buttons}</div>
         ${cfgPane}
@@ -3262,7 +3339,7 @@ function deriveButtonConfig(sensorId, btnNum, eventCode) {
 }
 
 // reconcileButtonConfigs: prunes stored button configs whose bridge resources
-// (rules, counter sensor) no longer exist. Prevents stale entries from lying
+// (rules, counter sensor) no longer exist or now target another event. Prevents stale entries from lying
 // about a button's behavior after external deletions. Runs after state load.
 function reconcileButtonConfigs() {
   const rules = state.rules || {};
@@ -3275,6 +3352,13 @@ function reconcileButtonConfigs() {
     if (!cfg || typeof cfg !== 'object') { localStorage.removeItem(key); continue; }
     let dirty = false;
     if (Array.isArray(cfg.ruleIds)) {
+      const match = /^btn_cfg_(\d+)_(\d+)(?:_ev(\d+))?$/.exec(key);
+      if (match && cfg.ruleIds.some(id => rules[id] && !rules[id].conditions.some(c =>
+        c.address === `/sensors/${match[1]}/state/buttonevent` &&
+        Number(c.value) === Number(match[3] ?? cfg.eventCode ?? evCodeFor(Number(match[2]), SHORT_RELEASE))))) {
+        localStorage.removeItem(key);
+        continue;
+      }
       const kept = cfg.ruleIds.filter(rid => rules[rid]);
       if (kept.length !== cfg.ruleIds.length) { cfg.ruleIds = kept; dirty = true; }
     }
@@ -4598,7 +4682,7 @@ function applyBridgeEvents(events) {
 function scheduleEventRender() {
   clearTimeout(_evtRenderTimer);
   _evtRenderTimer = setTimeout(() => {
-    if (document.getElementById('dialog-overlay') || document.activeElement?.matches('input[type=range]')) {
+    if (_dragData?.type === 'assignment' || document.getElementById('dialog-overlay') || document.activeElement?.matches('input[type=range]')) {
       _evtDirty = true;
       return;
     }

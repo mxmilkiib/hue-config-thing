@@ -397,6 +397,17 @@ input[type=range] { padding: 0; border: none; background: none; }
 .remote-panel .btn-cell .event-row .mini-scene-card .name { font-size: 11px; }
 .remote-panel .event-row .drop-hint { font-size: 11px; color: var(--accent); }
 .remote-panel .event-row.drag-over { border: 1px dashed var(--accent); background: var(--surface); }
+.remote-panel .event-row[draggable] { cursor: grab; }
+.remote-panel .event-row[draggable] .dot {
+  width: 9px; height: 16px; border-radius: 0;
+  background: radial-gradient(circle, var(--accent) 1.3px, transparent 1.5px) center / 4px 5px;
+}
+.remote-panel .event-row[draggable]:active { cursor: grabbing; }
+.moving-assignment .event-row[data-empty] { border: 1px dashed var(--accent); }
+.moving-assignment .event-row[data-empty] .drop-hint { font-size: 0; }
+.moving-assignment .event-row[data-empty] .drop-hint::after { content: 'Move here'; font-size: 12px; }
+.moving-assignment .event-row:not([data-empty]) { opacity: 0.5; }
+.moving-assignment .event-row[data-empty].drag-over { background: var(--accent-soft); border-style: solid; }
 .remote-panel .btn-cell .btn-header { gap: 4px; row-gap: 2px; }
 .remote-panel .holon-header, .remote-panel .btn-cell .btn-header, .remote-panel .event-row, .remote-panel .holon-header .actions { flex-wrap: wrap; }
 .remote-panel .remote-accordion-item .holon-header .name { flex: 1 1 100px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

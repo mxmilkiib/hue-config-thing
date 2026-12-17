@@ -252,7 +252,7 @@ class ButtonConfigStore(context: Context) {
     } catch (_: Exception) { null }
 
     // Port of reconcileButtonConfigs: prune stored configs whose bridge
-    // resources no longer exist. Runs after each state load.
+    // resources no longer exist or target another event. Runs after each state load.
     fun reconcile(rules: Map<String, JsonObject>, sensors: Map<String, HueSensor>) {
         val e = prefs.edit()
         var changed = false
@@ -260,6 +260,17 @@ class ButtonConfigStore(context: Context) {
             if (!k.startsWith("btn_cfg_")) continue
             val orig = decode(v as? String ?: "")
             if (orig == null) { e.remove(k); changed = true; continue }
+            // Web moves keep rule IDs and counters but change the button event.
+            val sensorId = k.removePrefix("btn_cfg_").substringBefore('_')
+            if (orig.ruleIds.mapNotNull(rules::get).any { rule ->
+                    rule.arr("conditions").none {
+                        it.str("address") == "/sensors/$sensorId/state/buttonevent" && it.int("value") == orig.eventCode
+                    }
+                }) {
+                e.remove(k)
+                changed = true
+                continue
+            }
             var cfg = orig.copy(ruleIds = orig.ruleIds.filter { rules.containsKey(it) })
             if (cfg.counterSensorId != null && !sensors.containsKey(cfg.counterSensorId))
                 cfg = cfg.copy(counterSensorId = null)
