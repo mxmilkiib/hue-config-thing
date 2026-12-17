@@ -107,7 +107,7 @@ input[type=range] { padding: 0; border: none; background: none; }
 
 /* Light cards grid */
 .light-grid { display: flex; flex-wrap: wrap; gap: 6px; }
-.light-card { flex: 1 1 140px; min-width: min(100%, 140px); background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); padding: 6px; display: flex; flex-direction: column; gap: 4px; cursor: default; }
+.light-card { position: relative; flex: 1 1 140px; min-width: min(100%, 140px); background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); padding: 6px; display: flex; flex-direction: column; gap: 4px; cursor: default; }
 .light-card .color-bar { height: 16px; border-radius: 2px; flex-shrink: 0; }
 .light-card .row1 { display: flex; align-items: center; gap: 4px; }
 .light-card .name { font-size: 11px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
@@ -117,6 +117,9 @@ input[type=range] { padding: 0; border: none; background: none; }
 .light-card .controls { display: flex; gap: 3px; flex-shrink: 0; align-items: center; }
 .light-card .row1 .btn { display: inline-flex; align-items: center; justify-content: center; }
 .light-card.drag-over { border-color: var(--accent); background: var(--accent-soft); }
+.light-card.drop-before::before, .light-card.drop-after::after { content: ''; position: absolute; top: 4px; bottom: 4px; width: 2px; background: var(--accent); border-radius: 1px; }
+.light-card.drop-before::before { left: -4px; }
+.light-card.drop-after::after { right: -4px; }
 .room-pick.drag-over { border-color: var(--accent); background: var(--accent-soft); }
 
 /* Group sections in lights view */

@@ -528,27 +528,44 @@ async function saveDroppedScene(zone, remoteId, btnNum, sceneId, eventCode, cycl
 }
 
 function initDragDrop() {
-  // Light cards
+  // Light cards: drag within a room's grid to reorder. setData is required
+  // for Firefox to start the drag at all. A line beside the target card
+  // shows where the dragged light will land.
   document.querySelectorAll('[data-light-grid]').forEach(grid => {
     const gid = grid.dataset.lightGrid;
+    const clearHints = () => grid.querySelectorAll('.drop-before, .drop-after')
+      .forEach(t => t.classList.remove('drop-before', 'drop-after'));
     grid.querySelectorAll('.light-card.draggable').forEach(card => {
       card.addEventListener('dragstart', e => {
         _dragData = { type: 'light', id: card.dataset.lightId, gid };
         card.style.opacity = '0.4';
+        e.dataTransfer.setData('text/plain', card.dataset.lightId);
         e.dataTransfer.effectAllowed = 'move';
       });
-      card.addEventListener('dragend', () => { card.style.opacity = ''; _dragData = null; });
+      card.addEventListener('dragend', () => { card.style.opacity = ''; clearHints(); _dragData = null; });
     });
-    grid.addEventListener('dragover', e => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; });
+    grid.addEventListener('dragover', e => {
+      if (_dragData?.type !== 'light' || _dragData.gid !== gid) return;
+      e.preventDefault(); e.dataTransfer.dropEffect = 'move';
+      clearHints();
+      const target = e.target.closest('.light-card');
+      if (!target || target.dataset.lightId === _dragData.id) return;
+      const r = target.getBoundingClientRect();
+      target.classList.add(e.clientX < r.left + r.width / 2 ? 'drop-before' : 'drop-after');
+    });
+    grid.addEventListener('dragleave', e => { if (!grid.contains(e.relatedTarget)) clearHints(); });
     grid.addEventListener('drop', e => {
       e.preventDefault();
       if (!_dragData || _dragData.type !== 'light' || _dragData.gid !== gid) return;
       const target = e.target.closest('.light-card');
       const ids = Array.from(grid.querySelectorAll('.light-card')).map(c => c.dataset.lightId);
       const fromIdx = ids.indexOf(_dragData.id);
-      let toIdx = target ? ids.indexOf(target.dataset.lightId) : ids.length - 1;
-      if (fromIdx === -1 || fromIdx === toIdx) return;
-      ids.splice(toIdx, 0, ids.splice(fromIdx, 1)[0]);
+      if (fromIdx === -1) return;
+      ids.splice(fromIdx, 1);
+      let toIdx = target ? ids.indexOf(target.dataset.lightId)
+        + (target.classList.contains('drop-after') ? 1 : 0) : ids.length;
+      if (toIdx === -1 || toIdx > ids.length) toIdx = ids.length;
+      ids.splice(toIdx, 0, _dragData.id);
       saveLightOrder(gid, ids);
       renderTab();
       _dragData = null;
